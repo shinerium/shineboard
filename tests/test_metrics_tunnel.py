@@ -18,4 +18,4 @@ def test_metrics_tunnel():
     if run.stdout.startswith("SKIP"):
         pytest.skip(run.stdout.strip())
     assert run.returncode == 0, run.stdout + run.stderr
-    assert run.stdout.count("PASS:") == 4, run.stdout
+    assert run.stdout.count("PASS:") == 5, run.stdout

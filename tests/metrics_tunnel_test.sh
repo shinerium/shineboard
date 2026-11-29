@@ -106,3 +106,19 @@ if monitor -N -o ExitOnForwardFailure=yes -R 127.0.0.1:19090:127.0.0.1:9999 prom
     fail 'a removed key works'
 fi
 echo 'PASS: run again, refused key, --remove'
+
+useradd --system --home-dir /var/lib/someone-else --no-create-home --shell /usr/sbin/nologin prom-tunnel
+bash "$repo/deploy/metrics-tunnel.sh" "$(cat "$base/monitor.pub")" > "$base/out" 2>&1 && fail "another's account taken"
+has 'exists with the home /var/lib/someone-else' "$base/out"
+test ! -e /var/lib/someone-else || fail "another's home made"
+userdel prom-tunnel
+cp /etc/ssh/sshd_config "$base/sshd_config"
+echo 'AuthorizedKeysFile /etc/ssh/authorized_keys/%u' >> /etc/ssh/sshd_config
+mkdir -p /etc/ssh/authorized_keys
+chmod 0751 /etc/ssh/authorized_keys
+bash "$repo/deploy/metrics-tunnel.sh" "$(cat "$base/monitor.pub")" > "$base/out" 2>&1 || fail 'a shared keys folder'
+test "$(stat -c '%U %a' /etc/ssh/authorized_keys)" = 'root 751' || fail 'the shared folder changed'
+grep -q 'permitlisten="127.0.0.1:19090"' /etc/ssh/authorized_keys/prom-tunnel || fail 'the key there'
+bash "$repo/deploy/metrics-tunnel.sh" --remove > /dev/null 2>&1
+cp "$base/sshd_config" /etc/ssh/sshd_config
+echo "PASS: another's account left alone; a shared keys folder kept as it is"

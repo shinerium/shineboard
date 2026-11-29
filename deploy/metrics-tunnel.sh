@@ -89,14 +89,28 @@ if ! getent passwd "$ACCOUNT" > /dev/null; then
         --comment 'ShineBoard, the monitoring host tunnel only' "$ACCOUNT"
 fi
 [[ $(getent passwd "$ACCOUNT" | cut -d: -f7) == "$NOLOGIN" ]] || die "the account $ACCOUNT exists with a shell of its own: it is not this script's"
+home=$(getent passwd "$ACCOUNT" | cut -d: -f6)
+[[ $home == "$ACCOUNT_HOME" ]] || die "the account $ACCOUNT exists with the home $home, not $ACCOUNT_HOME: it is not this script's"
 # No password that works, but not a locked account: sshd refuses a locked one
 # ('!') even its keys where it does not use PAM.
 usermod -p '*' "$ACCOUNT"
-home=$(getent passwd "$ACCOUNT" | cut -d: -f6)
 keys=$(keys_file "$home")
-mkdir -p -- "$home" "$(dirname -- "$keys")"
-chown root:root "$home" "$(dirname -- "$keys")"
-chmod 0755 "$home" "$(dirname -- "$keys")"
+keys_dir=$(dirname -- "$keys")
+# The account owns nothing: its home and its key belong to root. A keys' folder
+# outside its home (AuthorizedKeysFile /etc/ssh/authorized_keys/%u, say) is
+# shared with other accounts: it is left as it is, and only checked.
+mkdir -p -- "$home"
+chown root:root "$home"
+chmod 0755 "$home"
+if [[ $keys_dir == "$home" || $keys_dir == "$home"/* ]]; then
+    mkdir -p -- "$keys_dir"
+    chown root:root "$keys_dir"
+    chmod 0755 "$keys_dir"
+else
+    [[ -d $keys_dir ]] || { mkdir -p -- "$keys_dir"; chmod 0755 "$keys_dir"; }
+    [[ $(stat -c '%U %A' "$keys_dir") == "root d"????-??-? ]] ||
+        die "$keys_dir, where sshd reads the keys, is not root's alone: sshd would not trust it"
+fi
 # permitopen: a port nothing listens on, so that the key reaches nothing here;
 # permitlisten: the one place the tunnel may listen.
 printf 'restrict,port-forwarding,permitlisten="127.0.0.1:%s",permitopen="127.0.0.1:1",command="%s" %s\n' \
