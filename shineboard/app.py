@@ -17,7 +17,7 @@ from starlette.responses import PlainTextResponse, Response
 from . import __version__, db
 from .auth import SCOPE, Provider
 from .config import Config
-from .tools import Store, register
+from .tools import Store, register, register_metrics
 from .web import Web
 
 INSTRUCTIONS = (
@@ -29,13 +29,16 @@ INSTRUCTIONS = (
     "prefixes, or all), with a short title and the facts; the details belong in the project's docs, which the "
     "body names. Search with board_find; see tasks with board_tasks and decisions with board_decisions."
 )
+METRICS_INSTRUCTIONS = (
+    " The test network's nodes' metrics are read with metrics_query (PromQL, read-only) and metrics_names."
+)
 
 
 def build(cfg: Config) -> Starlette:
     provider = Provider(cfg)
     server = MCPServer(
         name="ShineBoard",
-        instructions=INSTRUCTIONS,
+        instructions=INSTRUCTIONS + (METRICS_INSTRUCTIONS if cfg.prometheus_url else ""),
         version=__version__,
         auth_server_provider=provider,
         auth=AuthSettings(
@@ -48,6 +51,8 @@ def build(cfg: Config) -> Starlette:
         ),
     )
     register(server, Store(cfg.database))
+    if cfg.prometheus_url:
+        register_metrics(server, cfg)
     server.custom_route("/oauth/login", methods=["GET", "POST"], include_in_schema=False)(provider.login)
     web = Web(cfg)
     for path, methods, handler in web.routes():

@@ -25,6 +25,8 @@ kilobytes of what waits for it and what changed since its last brief.
 | `board_decisions(query?, area?, since?, include_old?)` | The decisions in force, or found. |
 | `board_record_decision(session, key, title, decision, decided_on, areas?, home?, decided_by?, supersedes?)` | A decision recorded, by a stable key. |
 | `board_overview()` | Every session: what waits for it, what it waits for, its last brief. |
+| `metrics_query(query, start?, end?, step?, at?)` | Where the board has a Prometheus (`prometheus_url`): a read-only PromQL query of the monitoring host's Prometheus, at a moment or over a range. [docs/metrics.md](docs/metrics.md). |
+| `metrics_names(prefix?, limit?)` | Where the board has a Prometheus: the series' names by their start, and the nodes that report. |
 
 A message goes from one session to one or more sessions, or to `all`. Each
 recipient has its own **part** of the message, with a state: `open`, `blocked`
@@ -194,6 +196,9 @@ old Markdown table (`--all` for every message).
 
 The logs: `journalctl -u shineboard` and `/var/log/caddy/shineboard.log`. The
 health: `https://mcp.shinerium.org/healthz` answers `ok`.
+
+The metrics tools and the monitoring host's tunnel: `sudo bash deploy/metrics-tunnel.sh KEY`
+(`--remove` ends them), [docs/metrics.md](docs/metrics.md).
 
 ### Backups
 

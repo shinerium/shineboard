@@ -52,6 +52,11 @@ class Config:
     # times themselves are UTC.
     day_zone: str = "UTC"
     sessions: list[str] = field(default_factory=lambda: list(DEFAULT_SESSIONS))
+    # The monitoring host's Prometheus, which the metrics tools query read-only
+    # (docs/metrics.md): its tunnel's end on this server, such as
+    # http://127.0.0.1:19090. Empty: the board has no metrics tools.
+    prometheus_url: str = ""
+    prometheus_timeout_seconds: float = 15.0
 
     @property
     def base(self) -> str:
@@ -87,6 +92,12 @@ def load(path: str | None = None) -> Config:
     parsed = urlparse(cfg.public_url)
     if parsed.scheme not in ("https", "http") or not parsed.netloc or parsed.path not in ("", "/"):
         raise ValueError(f"{path}: public_url must be a scheme and a host, such as https://mcp.shinerium.org")
+    if cfg.prometheus_url:
+        prom = urlparse(cfg.prometheus_url)
+        if prom.scheme not in ("http", "https") or not prom.netloc or prom.query or prom.fragment:
+            raise ValueError(f"{path}: prometheus_url must be an http(s) address, such as http://127.0.0.1:19090")
+    if not 0 < cfg.prometheus_timeout_seconds <= 120:
+        raise ValueError(f"{path}: prometheus_timeout_seconds must be between 0 and 120")
     try:
         ZoneInfo(cfg.day_zone)
     except (ZoneInfoNotFoundError, ValueError):

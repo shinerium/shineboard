@@ -20,7 +20,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import board, db
+from . import board, db, metrics
+from .config import Config
 
 SessionArg = Annotated[str, Field(description="Your session's prefix, such as COM or FHS")]
 
@@ -199,3 +200,43 @@ def register(server: MCPServer, store: Store) -> None:
     )
     async def board_overview() -> str:
         return await store.run(board.overview)
+
+
+def register_metrics(server: MCPServer, cfg: Config) -> None:
+    """The read-only tools of the monitoring host's Prometheus (docs/metrics.md)."""
+
+    async def run(fn: Callable[..., str], *args: Any) -> str:
+        try:
+            return await anyio.to_thread.run_sync(lambda: fn(cfg, *args))
+        except metrics.MetricsError as e:
+            raise ToolError(str(e)) from e
+
+    @server.tool(
+        description=(
+            "Read the monitoring host's Prometheus (read-only): a PromQL query at a moment (`at`), or over a range "
+            "from `start` (to `end`, a point each `step`). The nodes' series carry a `node` label: porc_ (the host's "
+            "steal and the proofs, BH-23), fhs_ (the votes, FHS-189) and go-ethereum's. Times: now, -6h, "
+            "2026-11-29T10:00:00Z."
+        ),
+        annotations=READ,
+        structured_output=False,
+    )
+    async def metrics_query(
+        query: Annotated[str, Field(description='PromQL, such as porc_host_steal_of_busy_percent{node="SCM01"}')],
+        start: Annotated[str, Field(description="A range's start, such as -24h; empty for one moment")] = "",
+        end: Annotated[str, Field(description="A range's end; empty for now")] = "",
+        step: Annotated[str, Field(description="A range's step, such as 5m; empty for about 120 points")] = "",
+        at: Annotated[str, Field(description="The moment of a query without a range; empty for now")] = "",
+    ) -> str:
+        return await run(metrics.query, query, start, end, step, at)
+
+    @server.tool(
+        description="The series the monitoring host's Prometheus has, by the start of their names (such as porc_ or fhs_), and the nodes that report.",
+        annotations=READ,
+        structured_output=False,
+    )
+    async def metrics_names(
+        prefix: Annotated[str, Field(description="The names' start, such as porc_; empty for all")] = "",
+        limit: Annotated[int, Field(description="At most this many names, 1 to 1000")] = 200,
+    ) -> str:
+        return await run(metrics.names, prefix, limit)

@@ -43,3 +43,9 @@ day_zone = "UTC"
 # The sessions' prefixes, as in the working agreement. `shineboard init` adds
 # new ones from here; `shineboard sessions add NAME` adds one at once.
 sessions = ["FHS", "P2P", "SVM", "PQ", "BH", "GEO", "DAO", "BX", "TST", "GLOW", "APPS", "SEC", "COM"]
+
+# The monitoring host's Prometheus, which the metrics tools read (docs/metrics.md):
+# the end of its tunnel on this server. deploy/metrics-tunnel.sh sets it; without
+# it the board has no metrics tools.
+# prometheus_url = "http://127.0.0.1:19090"
+# prometheus_timeout_seconds = 15
