@@ -73,7 +73,10 @@ SQLite /var/lib/shineboard/board.db (WAL)  ──  every hour VACUUM INTO /var/b
   bound to this resource (`https://mcp.shinerium.org/mcp`, RFC 8707).
 - **Logins:** five failures from an address in 15 minutes, or 30 in an hour in
   all, and the login waits (HTTP 429). The login page has a CSRF token and
-  cannot be framed; the pages have a strict Content-Security-Policy.
+  cannot be framed; the pages have a strict Content-Security-Policy. Both
+  login forms name the account `shineboard` in a read-only field off the
+  screen, so that a password manager saves the password under that name and
+  keeps it apart from the domain's other logins; the server never reads it.
 - **The transport** checks Host and Origin (DNS rebinding); the server listens
   on 127.0.0.1 only, behind Caddy, which keeps `Authorization` and `Cookie` out
   of its log.
@@ -206,7 +209,7 @@ Every hour `shineboard-backup.timer` makes a consistent copy of the database
 (`VACUUM INTO`) as `/var/backups/shineboard/board-YYYYMMDD-HHMM.db` (UTC),
 keeps the newest 48, and after them the newest of each day for 30 days. The
 copies stay on the server: take copies off it too (the provider's snapshots,
-or a daily copy fetched to another machine).
+or a daily copy fetched to another machine, as below).
 
 To restore one:
 
@@ -217,6 +220,43 @@ sudo mv /var/lib/shineboard/board.db-wal /var/lib/shineboard/board.db-shm /tmp/ 
 sudo install -o shineboard -g shineboard -m 600 /var/backups/shineboard/board-YYYYMMDD-HHMM.db /var/lib/shineboard/board.db
 sudo systemctl start shineboard && sudo shineboard check
 ```
+
+### A copy for a NAS
+
+`deploy/nas/` lets a machine elsewhere, such as a NAS at home, fetch a daily copy
+of the board with a key that can only read it. The NAS pulls; nothing on the
+server can reach it.
+
+- **The copy:** each day at 02:30 UTC `shineboard-nas-export` takes the newest
+  hourly backup, leaves the credentials out (the owner's password hash, the
+  cookie secret, the OAuth tables and the addresses of failed logins), checks
+  it with `PRAGMA integrity_check`, and puts it in
+  `/var/backups/shineboard-nas` as `board-YYYYMMDD.db` (UTC) beside a
+  `SHA256SUMS`. Three days are kept there. A restore from such a copy needs
+  `shineboard set-password` and the connector again.
+- **The NAS's key:** the account `boardnas` logs in only with that key, and
+  only to `shineboard-nas-serve`, its forced command with `restrict`. It allows
+  `rsync --server --sender` through `rrsync -ro`, rooted at the copies, and
+  `report ok|fail <words>`, the NAS's word on its copy. Anything else is
+  refused and logged (`journalctl -t shineboard-nas`).
+- **The watch:** each day at 08:00 UTC `shineboard-nas-watch` warns when the
+  NAS's last report is a failure, or when no copy succeeded in 30 hours: to the
+  journal, and to an ntfy topic if `/etc/shineboard/nas-watch.env` holds
+  `NTFY_URL=https://ntfy.sh/<topic>` (root's, mode 0600; the topic is a secret).
+
+Installing, from a clone, with the NAS key's public line:
+
+```sh
+sudo deploy/nas/install-nas.sh 'ssh-ed25519 AAAA… nas@example'
+deploy/nas/test-pull.sh   # as a user with sudo: a pull through the serve script, and its refusals
+```
+
+It installs `rsync`, the account, the directories, the scripts in
+`/usr/local/sbin` and their timers, and makes the first copy. Run again, after
+an update that changes `deploy/nas/` or with a new key, it puts the same in
+place. The NAS then pulls with, for example,
+`rsync -a -e 'ssh -p <port>' boardnas@<host>:/ <its folder>/` and reports with
+`ssh -p <port> boardnas@<host> report ok <words>`.
 
 ## Development
 

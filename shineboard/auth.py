@@ -175,6 +175,18 @@ SECURITY_HEADERS = {
 }
 
 
+# The account's name for the browser's password manager. The board has one
+# owner and asks only for the password, but a manager saves a password under the
+# username field before it: without one it saves none, or takes the nearest
+# text, and offers this site the logins of the domain's other hosts. The field
+# is off the screen, read-only and out of the tab order; the server never reads
+# it (the user's wish of 14 December 2026).
+USERNAME_FIELD = (
+    "<input type='text' name='username' value='shineboard' autocomplete='username' "
+    "readonly tabindex='-1' aria-hidden='true' class='offscreen'>"
+)
+
+
 def page(title: str, body: str, status: int = 200) -> HTMLResponse:
     doc = (
         "<!doctype html><html lang='en'><head><meta charset='utf-8'>"
@@ -465,6 +477,7 @@ class Provider:
             f"{err}<form method='post' action='/oauth/login'>"
             f"<input type='hidden' name='request' value='{html.escape(pending['id'])}'>"
             f"<input type='hidden' name='csrf' value='{html.escape(pending['csrf'])}'>"
+            f"{USERNAME_FIELD}"
             "<label>Password <input type='password' name='password' autocomplete='current-password' autofocus></label>"
             "<p><button type='submit' name='decision' value='approve'>Allow</button> "
             "<button type='submit' name='decision' value='deny' class='secondary'>Deny</button></p></form>"

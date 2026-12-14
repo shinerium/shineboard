@@ -1,0 +1,87 @@
+#!/bin/bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright 2026 The Shinerium Authors
+# Part of ShineBoard, the Shinerium sessions' board.
+#
+# The board's daily copy for the NAS (BX's #640, COM's part). It takes the
+# newest hourly backup, which shineboard-backup made with VACUUM INTO and so is
+# whole, and leaves the credentials out of it: the owner's password hash, the
+# cookie secret, the OAuth tables and the addresses of failed logins. The
+# copy is checked with PRAGMA integrity_check, moved into the NAS's directory
+# as board-<UTC date>.db, and a SHA256SUMS of the copies kept is written beside
+# them. shineboard-nas-export.service runs it once a day as the user shineboard;
+# the NAS reads the directory through shineboard-nas-serve.
+#
+# A restore from such a copy needs the owner's password set again
+# (shineboard set-password) and the connector connected again; the server's
+# own backups in /var/backups/shineboard keep everything.
+set -euo pipefail
+umask 027
+
+src=${SHINEBOARD_BACKUP_DIR:-/var/backups/shineboard}
+out=${SHINEBOARD_NAS_DIR:-/var/backups/shineboard-nas}
+stage=${SHINEBOARD_NAS_STAGE:-/var/backups/shineboard-nas-stage}
+keep=${SHINEBOARD_NAS_KEEP:-3}
+group=${SHINEBOARD_NAS_GROUP:-boardnas}
+max_age=${SHINEBOARD_NAS_MAX_AGE:-7200}
+
+newest=$(find "$src" -maxdepth 1 -type f -name 'board-[0-9]*-[0-9]*.db' -printf '%f\n' | sort | tail -n 1)
+if [[ -z "$newest" ]]; then
+  echo "No backup in $src." >&2
+  exit 1
+fi
+age=$(( $(date +%s) - $(stat -c %Y "$src/$newest") ))
+if (( age > max_age )); then
+  echo "The newest backup, $newest, is $age s old (at most $max_age): is shineboard-backup.timer running?" >&2
+  exit 1
+fi
+
+day=$(date -u +%Y%m%d)
+tmp=$(mktemp "$stage/board-$day.XXXXXX")
+trap 'rm -f -- "$tmp" "$tmp-journal"' EXIT
+cp -- "$src/$newest" "$tmp"
+
+sqlite3 -bail "$tmp" >/dev/null <<'SQL'
+PRAGMA journal_mode = DELETE;
+BEGIN;
+DELETE FROM oauth_tokens;
+DELETE FROM oauth_codes;
+DELETE FROM oauth_pending;
+DELETE FROM oauth_clients;
+DELETE FROM login_failures;
+DELETE FROM meta WHERE key IN ('password_hash', 'cookie_secret');
+COMMIT;
+VACUUM;
+SQL
+
+check=$(sqlite3 -readonly "$tmp" 'PRAGMA integrity_check;')
+if [[ "$check" != ok ]]; then
+  echo "The copy of $newest fails its integrity check: $check" >&2
+  exit 1
+fi
+left=$(sqlite3 -readonly "$tmp" "SELECT (SELECT count(*) FROM oauth_tokens) + (SELECT count(*) FROM oauth_codes)
+  + (SELECT count(*) FROM oauth_pending) + (SELECT count(*) FROM oauth_clients) + (SELECT count(*) FROM login_failures)
+  + (SELECT count(*) FROM meta WHERE key IN ('password_hash', 'cookie_secret'));")
+if [[ "$left" != 0 ]]; then
+  echo "Credentials are left in the copy of $newest." >&2
+  exit 1
+fi
+
+# Made in the stage, which only the user shineboard reads, and handed to the
+# NAS's group only once the credentials are out.
+chmod 0640 -- "$tmp"
+chgrp -- "$group" "$tmp"
+mv -f -- "$tmp" "$out/board-$day.db"
+trap - EXIT
+
+# The newest $keep copies stay; the NAS keeps its own days.
+find "$out" -maxdepth 1 -type f -name 'board-[0-9]*.db' -printf '%f\n' | sort -r | tail -n +"$((keep + 1))" |
+  while read -r old; do rm -f -- "$out/$old"; done
+
+sums=$(mktemp "$stage/SHA256SUMS.XXXXXX")
+(cd "$out" && find . -maxdepth 1 -type f -name 'board-[0-9]*.db' -printf '%f\n' | sort | xargs -r sha256sum --) > "$sums"
+chmod 0640 -- "$sums"
+chgrp -- "$group" "$sums"
+mv -f -- "$sums" "$out/SHA256SUMS"
+
+echo "The NAS's copy: board-$day.db from $newest, $(wc -l < "$out/SHA256SUMS") kept."

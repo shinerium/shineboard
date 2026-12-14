@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright 2026 The Shinerium Authors
+# Part of ShineBoard, the Shinerium sessions' board.
+#
+# 02:30 UTC: after the hour's backup, and before the NAS pulls at 06:45
+# Helsinki time (03:45 or 04:45 UTC).
+
+[Unit]
+Description=ShineBoard's daily copy for the NAS, at 02:30 UTC
+
+[Timer]
+OnCalendar=*-*-* 02:30:00 UTC
+RandomizedDelaySec=60
+Persistent=true
+
+[Install]
+WantedBy=timers.target

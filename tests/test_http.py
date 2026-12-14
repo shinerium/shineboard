@@ -43,6 +43,18 @@ def register(c: httpx.Client, redirect: str = CLAUDE) -> httpx.Response:
     )
 
 
+def assert_username_field(page: str) -> None:
+    """A login form names the account for password managers: a read-only field
+    off the screen and out of the tab order, before the password, which the
+    server never reads."""
+    field = re.search(r"<input type='text' name='username'[^>]*>", page)
+    assert field, page
+    for attr in ("value='shineboard'", "autocomplete='username'", "readonly", "tabindex='-1'",
+                 "aria-hidden='true'", "class='offscreen'"):
+        assert attr in field.group(0), (attr, field.group(0))
+    assert field.start() < page.index("type='password'")
+
+
 def authorize(c: httpx.Client, cfg, client_id: str, password: str = PASSWORD) -> tuple[httpx.Response, str]:
     verifier, challenge = pkce()
     r = c.get(
@@ -58,6 +70,7 @@ def authorize(c: httpx.Client, cfg, client_id: str, password: str = PASSWORD) ->
     form = c.get(login)
     assert form.status_code == 200 and "asks for access to the board" in form.text and "claude.ai" in form.text
     assert form.headers["x-frame-options"] == "DENY"
+    assert_username_field(form.text)
     request_id = re.search(r"name='request' value='([^']+)'", form.text).group(1)
     csrf = re.search(r"name='csrf' value='([^']+)'", form.text).group(1)
     r = c.post("/oauth/login", data={"request": request_id, "csrf": csrf, "password": password, "decision": "approve"})
@@ -206,8 +219,14 @@ def test_web_view(live):
     with httpx.Client(base_url=live.base) as c:
         r = c.get("/board")
         assert r.status_code == 303 and r.headers["location"].startswith("/board/login")
+        login = c.get("/board/login")
+        assert login.status_code == 200
+        assert_username_field(login.text)
+        style = c.get("/board/style.css").text
+        assert ".offscreen { position: absolute; left: -10000px;" in style
         assert c.post("/board/login", data={"password": "wrong password!!", "next": "/board"}).status_code == 401
-        r = c.post("/board/login", data={"password": PASSWORD, "next": "https://evil.example/"})
+        # The username field is sent and ignored: the password alone decides.
+        r = c.post("/board/login", data={"username": "shineboard", "password": PASSWORD, "next": "https://evil.example/"})
         assert r.status_code == 303 and r.headers["location"] == "/board"
         home = c.get("/board")
         assert home.status_code == 200 and "The board" in home.text and "Content-Security-Policy" in home.headers

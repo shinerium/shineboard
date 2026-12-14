@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright 2026 The Shinerium Authors
+# Part of ShineBoard, the Shinerium sessions' board.
+#
+# A warning when the NAS reported a failure of the board's copy, or no
+# success in 30 hours (/usr/local/sbin/shineboard-nas-watch; BX's #640).
+
+[Unit]
+Description=ShineBoard's watch on the NAS's copy
+
+[Service]
+Type=oneshot
+User=boardnas
+Group=boardnas
+EnvironmentFile=-/etc/shineboard/nas-watch.env
+ExecStart=/usr/local/sbin/shineboard-nas-watch
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+RestrictNamespaces=yes
+LockPersonality=yes
+SystemCallArchitectures=native

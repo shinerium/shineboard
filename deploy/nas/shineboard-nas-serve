@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright 2026 The Shinerium Authors
+# Part of ShineBoard, the Shinerium sessions' board.
+#
+# The forced command of the NAS's key (BX's #640): the only line in the
+# account boardnas's authorized_keys is
+#   restrict,command="/usr/local/sbin/shineboard-nas-serve" ssh-ed25519 … nas-pull@…
+# The NAS may read the board's daily copies through rrsync -ro, rooted at
+# their directory, and leave its word on its copy ("report ok|fail <words>"),
+# which shineboard-nas-watch reads. Anything else is refused and logged.
+
+dir=/var/backups/shineboard-nas
+reports=/var/lib/boardnas/reports/reports.log
+cmd=${SSH_ORIGINAL_COMMAND-}
+
+case $cmd in
+  'rsync --server --sender '*)
+    exec /usr/bin/rrsync -ro "$dir"
+    ;;
+  'report ok' | 'report ok '* | 'report fail' | 'report fail '*)
+    words=$(printf '%s' "$cmd" | tr -cd '[:alnum:] ._:/+=,-' | cut -c 1-200)
+    printf '%s %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$words" >> "$reports" &&
+      tail -n 400 "$reports" > "$reports.tmp" && mv -f "$reports.tmp" "$reports"
+    echo "noted"
+    ;;
+  *)
+    logger -t shineboard-nas -p auth.warning \
+      "refused for the NAS's key: $(printf '%s' "$cmd" | tr -cd '[:print:]' | cut -c 1-120)"
+    echo "refused" >&2
+    exit 1
+    ;;
+esac

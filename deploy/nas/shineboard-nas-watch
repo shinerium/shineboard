@@ -1,0 +1,37 @@
+#!/bin/bash
+# SPDX-License-Identifier: LGPL-3.0-or-later
+# Copyright 2026 The Shinerium Authors
+# Part of ShineBoard, the Shinerium sessions' board.
+#
+# The board's watch on the NAS's copy (BX's #640): a warning when the NAS's
+# last report is a failure, or when it reported no success in 30 hours. The
+# warning goes to the journal (shineboard-nas-watch.service), and to an ntfy
+# topic too when /etc/shineboard/nas-watch.env names one (NTFY_URL=…; the
+# file is root's, 0600, and its address never goes on the board).
+set -uo pipefail
+
+reports=${SHINEBOARD_NAS_REPORTS:-/var/lib/boardnas/reports/reports.log}
+max_hours=${SHINEBOARD_NAS_MAX_HOURS:-30}
+ntfy=${NTFY_URL:-}
+
+warn() {
+  echo "$1" >&2
+  logger -t shineboard-nas -p user.warning "$1" 2>/dev/null || true
+  if [[ -n "$ntfy" ]]; then
+    curl -fsS --max-time 20 --proto '=https' -H "Title: ShineBoard's NAS copy" -H 'Tags: warning' \
+      -d "$1" "$ntfy" >/dev/null || echo "The warning did not reach ntfy." >&2
+  fi
+  exit 1
+}
+
+[[ -s "$reports" ]] || warn "The NAS has reported nothing on the board's copy."
+last=$(tail -n 1 "$reports")
+last_ok=$(grep ' report ok' "$reports" | tail -n 1)
+case $last in
+  *' report fail'*) warn "The NAS reported a failure of the board's copy: ${last:0:200}" ;;
+esac
+[[ -n "$last_ok" ]] || warn "The NAS has reported no successful copy of the board."
+when=$(date -u -d "${last_ok%% *}" +%s 2>/dev/null) || warn "The NAS's last report cannot be read: ${last_ok:0:200}"
+age=$(( ($(date -u +%s) - when) / 3600 ))
+(( age < max_hours )) || warn "The NAS's last successful copy of the board is $age hours old."
+echo "The NAS's last copy of the board: ${last_ok:0:200}"

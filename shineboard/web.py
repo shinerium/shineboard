@@ -48,6 +48,7 @@ th { color: var(--muted); font-weight: 600; font-size: .85rem; }
 code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: .92em; overflow-wrap: anywhere; }
 .body p { margin: .6em 0; overflow-wrap: anywhere; }
 ul.parts { padding-left: 1.2em; } label { display: block; margin: 12px 0; }
+.offscreen { position: absolute; left: -10000px; top: auto; width: 1px; height: 1px; overflow: hidden; }
 """
 
 
@@ -135,6 +136,7 @@ class Web:
         body = (
             f"<h1>ShineBoard</h1>{error}<form method='post' action='/board/login'>"
             f"<input type='hidden' name='next' value='{esc(nxt)}'>"
+            f"{auth.USERNAME_FIELD}"
             "<label>Password <input type='password' name='password' autocomplete='current-password' autofocus></label>"
             "<button type='submit'>Log in</button></form>"
         )

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "shineboard"
-version = "0.2.1"
+version = "0.2.2"
 description = "ShineBoard: the Shinerium sessions' board as an MCP server on SQLite"
 readme = "README.md"
 license = "LGPL-3.0-or-later"
