@@ -73,9 +73,15 @@ if [[ "$left" != 0 ]]; then
   exit 1
 fi
 
-# The logs and the release history as Markdown, read from the copy.
-"$py" -m shineboard.cli --database "$tmp" log export --all --skip-private --dir "$md"
-"$py" -m shineboard.cli --database "$tmp" release export --out "$md"
+# The logs and the release history as Markdown, read from the copy. A copy made
+# before an update that brought their tables (0.3.0, 0.4.0) has none to give.
+rows() { sqlite3 -readonly "$tmp" "SELECT count(*) FROM $1" 2>/dev/null || echo 0; }
+if (( $(rows log_entries) > 0 )); then
+  "$py" -m shineboard.cli --database "$tmp" log export --all --skip-private --dir "$md"
+fi
+if (( $(rows releases) > 0 )); then
+  "$py" -m shineboard.cli --database "$tmp" release export --out "$md"
+fi
 logs_n=$(find "$md" -maxdepth 1 -type f -name '*.md' | wc -l)
 
 # Made in the stage, which only the user shineboard reads, and handed to the
