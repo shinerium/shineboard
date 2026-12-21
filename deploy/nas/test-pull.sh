@@ -15,10 +15,12 @@ rsync -a -e "$wrap" fake:/ "$dir/"
 ls -l "$dir"
 (cd "$dir" && sha256sum -c --quiet SHA256SUMS && echo "SHA256SUMS: $(wc -l < SHA256SUMS) files OK")
 ls -l "$dir"/logs-*/ | head -20
+newest=$(find "$dir" -maxdepth 1 -name 'board-*.db' | sort | tail -n 1)
+echo "the newest copy: $(basename "$newest")"
 for t in oauth_tokens oauth_codes oauth_pending oauth_clients login_failures; do
-  printf '%s %s\n' "$t" "$(sqlite3 -readonly "$dir"/board-*.db "SELECT count(*) FROM $t")"
+  printf '%s %s\n' "$t" "$(sqlite3 -readonly "$newest" "SELECT count(*) FROM $t")"
 done
-sqlite3 -readonly "$dir"/board-*.db "SELECT 'meta', group_concat(key) FROM meta; SELECT 'messages', count(*) FROM messages; PRAGMA integrity_check;"
+sqlite3 -readonly "$newest" "SELECT 'meta', group_concat(key) FROM meta; SELECT 'messages', count(*) FROM messages; PRAGMA integrity_check;"
 echo "refusals:"
 sudo -n -u boardnas env SSH_ORIGINAL_COMMAND='id' /usr/local/sbin/shineboard-nas-serve || echo "  a command: refused ($?)"
 sudo -n -u boardnas env SSH_ORIGINAL_COMMAND='rsync --server -logDtpre.iLsfxCIvu . /' /usr/local/sbin/shineboard-nas-serve </dev/null || echo "  an upload: refused ($?)"
