@@ -212,7 +212,7 @@ def cmd_log(cfg, args) -> int:
             docs.append((source, text))
         try:
             summary, notes = logs.import_docs(conn, args.session, docs, entries_only=args.entries_only,
-                                              older=args.older, heading=args.heading)
+                                              older=args.older, heading=args.heading, fewer=args.fewer)
         except board.BoardError as e:
             print(e, file=sys.stderr)
             return 1
@@ -346,6 +346,8 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--entries-only", action="store_true", help="import: the entries alone (a log inside a larger doc)")
     sp.add_argument("--older", action="store_true", help="import: entries older than those on the board, added below")
     sp.add_argument("--heading", default="", help="import: a regular expression for an entry's heading after '### '")
+    sp.add_argument("--fewer", action="store_true",
+                    help="import: replace the imported entries even with fewer (refused otherwise)")
     sp.add_argument("--out", help="export: write to this file")
     sp.add_argument("--all", action="store_true", help="export: every log that has entries")
     sp.add_argument("--dir", default=".", help="export --all: the folder")

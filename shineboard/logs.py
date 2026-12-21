@@ -276,13 +276,17 @@ def import_docs(
     heading: str = "",
     client: str = "cli",
     now: dt.datetime | None = None,
+    fewer: bool = False,
 ) -> tuple[str, list[str]]:
     """Brings log docs onto the board: `docs` are (source, text), the oldest
     doc first. Without `older` the entries an earlier import brought are
     replaced, and the entries written on the board stay above them; with it the
     docs' entries go below every entry the log has. The stream takes the newest
     doc's opening and closing text, unless `entries_only` (a log that is a
-    section of a larger doc): then it keeps a short opening of its own."""
+    section of a larger doc): then it keeps a short opening of its own.
+    An import that would bring fewer entries than the earlier import's is
+    refused unless `fewer` (the owner's command line): a doc cut down to a
+    pointer, with a few new notes under it, would otherwise drop the rest."""
     now = now or db.utcnow()
     session = board.session_name(conn, session)
     if not docs:
@@ -300,18 +304,25 @@ def import_docs(
         parsed.append((source, p))
     t = db.iso(now)
     day = board.board_day(conn, now)
+    # Oldest first: each doc's entries are newest first, and the docs come oldest first.
+    flat = [(source, h, b) for source, p in parsed for (h, b) in reversed(p.entries)]
     with db.write(conn):
         _ensure_stream(conn, session, t)
         if not older:
             gone = conn.execute(
                 "SELECT id FROM log_entries WHERE session = ? AND source LIKE 'import:%'", (session,)
             ).fetchall()
+            if len(flat) < len(gone) and not fewer:
+                raise LogError(
+                    f"{session}'s log has {len(gone)} imported entries and this import has {len(flat)}: "
+                    f"an import replaces them, so {len(gone) - len(flat)} would be lost. Write new notes "
+                    "with log_write; import a doc again only whole, as it stood; a doc of entries older "
+                    "than the log's goes in with older=True."
+                )
             for r in gone:
                 conn.execute("DELETE FROM search WHERE kind = 'log' AND ref = ?", (str(r["id"]),))
                 conn.execute("DELETE FROM log_history WHERE entry_id = ?", (r["id"],))
                 conn.execute("DELETE FROM log_entries WHERE id = ?", (r["id"],))
-        # Oldest first: each doc's entries are newest first, and the docs come oldest first.
-        flat = [(source, h, b) for source, p in parsed for (h, b) in reversed(p.entries)]
         low = conn.execute("SELECT min(ord) FROM log_entries WHERE session = ?", (session,)).fetchone()[0]
         base = (low if low is not None else 1) - len(flat)
         for i, (source, h, b) in enumerate(flat):

@@ -50,6 +50,21 @@ def test_import_and_export_byte_for_byte(conn):
     assert conn.execute("SELECT count(*) FROM log_entries").fetchone()[0] == 3
 
 
+def test_an_import_with_fewer_entries_is_refused(conn):
+    logs.import_docs(conn, "COM", [("claude/common-issues.md", DOC)], now=T0)
+    logs.write(conn, "COM", "on the board", "- Done: a note.", now=T0)
+    cut = "# Common issues\n\nThe log is on ShineBoard.\n\n### 2026-12-23 · COM · a note in the doc\n- Done: x\n"
+    with pytest.raises(logs.LogError, match="3 imported entries and this import has 1: .* 2 would be lost"):
+        logs.import_docs(conn, "COM", [("claude/common-issues.md", cut)], now=T0)
+    with pytest.raises(logs.LogError, match="no entries"):
+        logs.import_docs(conn, "COM", [("claude/common-issues.md", "# Common issues\n\nOn ShineBoard.\n")], now=T0)
+    assert logs.export(conn, "COM")[1].endswith(DOC[DOC.index("### 2026-12-17 (2)"):])
+    # The owner's command line may replace them all the same; the entry written on the board stays.
+    logs.import_docs(conn, "COM", [("claude/common-issues.md", cut)], fewer=True, now=T0)
+    assert conn.execute("SELECT count(*) FROM log_entries WHERE source LIKE 'import:%'").fetchone()[0] == 1
+    assert conn.execute("SELECT count(*) FROM log_entries WHERE source = 'mcp'").fetchone()[0] == 1
+
+
 def test_entries_only_and_older_docs(conn):
     design = "# SVM\n\nDesign.\n\n## Handoff notes\n\n### 2026-12-13 · SVM · built on x\n- Done: a fix.\n\n## 1. Findings\n\nText.\n"
     logs.import_docs(conn, "SVM", [("docs/design/svm/svm-modernization.md", design)], entries_only=True, now=T0)
