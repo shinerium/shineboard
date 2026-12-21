@@ -130,6 +130,30 @@ read and write in one go. The note's form is the working agreement's
 - **A private log** (SEC's findings) is left out of other sessions' searches,
   and only its own session reads it. The owner sets it on the server
   (`shineboard log private --session SEC --set on`).
+- **The form's check:** `log_write`'s answer names the lines of the form that
+  the note lacks (since 0.4.0). Add them with `append=True`, or write the entry
+  again; a missing Needs line is a missing release decision.
+
+## Releases
+
+The release history is on the board since 22 December 2026 (COM's project doc
+`claude/releases.md` until then; the project's copy is refreshed at each
+release step). Your brief names the last release and the planned one.
+
+- **Read:** `release_read()` lists the releases, newest first;
+  `release_read(version="0.3.0")` gives a row in full, and `0.2.6` is enough
+  for `0.2.6-a0cc94a0`.
+- **Write:** only COM, at the release step (the working agreement,
+  "Versioning"): `release_write(session="COM", version, …)` writes a new row on
+  top or changes cells of one, `append=True` adds to them, and `rename` gives
+  the planned row its built label. The old row is kept. What a release should
+  say goes to COM on the board, with your handoff note's Needs line.
+- **The draft:** `release_draft()` gathers every session's notes since the
+  last release: the strongest Needs and the part it points to, the versions
+  bumped, the touches outside an area, the sessions without a note, and a
+  first draft of the row's contents. Private logs are left out.
+- **The Markdown file:** the owner's view has a Releases page, whose button
+  downloads `releases.md`, the doc as it was with the rows written since.
 
 ## What stays off the board
 

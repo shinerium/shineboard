@@ -20,7 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import board, db, logs, metrics
+from . import board, db, logs, metrics, releases
 from .config import Config
 
 SessionArg = Annotated[str, Field(description="Your session's prefix, such as COM or FHS")]
@@ -206,7 +206,8 @@ def register(server: MCPServer, store: Store) -> None:
             "Write your session's handoff note into its log (claude/working-agreement.md, \"Handoff and session log\"). "
             "`heading` is the line after `### `; without a date the board puts `<date> · <session> · ` first. `body` is "
             "the note's lines (Done, Needs, Versions bumped, Files, Touched outside my area, Tests, Docs refreshed, Open). "
-            "With `entry`, your earlier entry is written again, or `append` adds to it; the earlier text is kept."
+            "With `entry`, your earlier entry is written again, or `append` adds to it; the earlier text is kept. "
+            "The answer names any line of the form the note lacks."
         ),
         annotations=WRITE,
         structured_output=False,
@@ -219,6 +220,58 @@ def register(server: MCPServer, store: Store) -> None:
         append: Annotated[bool, Field(description="Add body to the end of the entry instead of replacing it")] = False,
     ) -> str:
         return await store.run(logs.write, session, heading, body, entry, append, client=_client())
+
+    @server.tool(
+        description=(
+            "Read the release history (COM's claude/releases.md until 22 December 2026): without `version` the "
+            "releases, newest first; with it one release's row in full (0.2.6 is enough for 0.2.6-a0cc94a0)."
+        ),
+        annotations=READ,
+        structured_output=False,
+    )
+    async def release_read(
+        version: Annotated[str, Field(description="Such as 0.3.0 or 0.2.6-a0cc94a0; empty for the list")] = "",
+    ) -> str:
+        return await store.run(releases.read, version)
+
+    @server.tool(
+        description=(
+            "COM's release step (claude/working-agreement.md, Versioning): write a release's row. A new version goes "
+            "on top; of an existing row only the cells given change, `append` adds to them, and the old row is kept. "
+            "`rename` gives the planned row its built label (0.3.0 to 0.3.0-1a2b3c4d). A cell is one line: a line "
+            "break becomes <br>, and a | is escaped."
+        ),
+        annotations=WRITE,
+        structured_output=False,
+    )
+    async def release_write(
+        session: SessionArg,
+        version: Annotated[str, Field(description="The row, such as 0.3.0")],
+        date: Annotated[str | None, Field(description="The Date cell, such as 2026-12-29 (built …), or planned")] = None,
+        kind: Annotated[str | None, Field(description="The Kind cell: release, MINOR or PATCH, the network")] = None,
+        contents: Annotated[str | None, Field(description="The Contents cell: by session, with IDs")] = None,
+        needs: Annotated[str | None, Field(description="The Needs cell: new genesis, every node at once, or nothing")] = None,
+        sha256: Annotated[str | None, Field(description="The binary's SHA-256")] = None,
+        append: Annotated[bool, Field(description="Add to the cells given instead of replacing them")] = False,
+        rename: Annotated[str, Field(description="The row's new version, such as 0.3.0-1a2b3c4d")] = "",
+    ) -> str:
+        return await store.run(releases.write, session, version, date, kind, contents, needs, sha256, append, rename,
+                               client=_client())
+
+    @server.tool(
+        description=(
+            "The release step's draft: the sessions' handoff notes since the last release (or `since`), gathered: the "
+            "strongest Needs and the part it points to, the versions bumped, the touches outside an area, the "
+            "sessions without a note, and a first draft of the row's contents. Private logs are left out."
+        ),
+        annotations=READ,
+        structured_output=False,
+    )
+    async def release_draft(
+        since: Annotated[str, Field(description="From this day, YYYY-MM-DD; empty for the last release's day")] = "",
+        until: Annotated[str, Field(description="To this day; empty for today")] = "",
+    ) -> str:
+        return await store.run(releases.draft, since, until)
 
     @server.tool(
         description=(

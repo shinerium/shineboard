@@ -29,6 +29,9 @@ kilobytes of what waits for it and what changed since its last brief.
 | `log_read(session?, entries?, last?)` | Log entries in full, as Markdown. |
 | `log_find(query?, session?, since?, until?, lines?, limit?)` | The logs searched, or a log listed; `lines` adds handoff lines such as Needs. |
 | `log_import(session, text, source, part?, parts?, older?, entries_only?)` | A session's earlier log doc brought onto the board, in parts. |
+| `release_read(version?)` | The release history, newest first, or one release's row in full. |
+| `release_write(session, version, date?, kind?, contents?, needs?, sha256?, append?, rename?)` | COM's release step: a release's row, new on top or cells changed; the old row is kept. |
+| `release_draft(since?, until?)` | The sessions' handoff notes since the last release, gathered for the release step: the Needs and the part they point to, the versions bumped, the touches, who wrote no note, a first draft of the row. |
 | `metrics_query(query, start?, end?, step?, at?)` | Where the board has a Prometheus (`prometheus_url`): a read-only PromQL query of the monitoring host's Prometheus, at a moment or over a range. [docs/metrics.md](docs/metrics.md). |
 | `metrics_names(prefix?, limit?)` | Where the board has a Prometheus: the series' names by their start, and the nodes that report. |
 
@@ -37,6 +40,13 @@ note (since 0.3.0, 22 December 2026): the brief shows the newest entry's Needs
 and Open lines, and the owner's view has a "Session log" link on each session's
 row that downloads the log as one Markdown file in its doc's own form
 (`/board/log/<SESSION>.md`). [docs/sessions.md](docs/sessions.md), "Your log".
+Since 0.4.0 `log_write` names the lines of the handoff form a note lacks.
+
+The **release history** is on the board since 0.4.0 (COM's
+`claude/releases.md` until then): one row per release of the doc's table, kept
+as its line, so that `/board/releases.md` gives the doc back with the rows
+written since. COM writes it at the release step, and `release_draft` gathers
+the notes since the last release.
 
 A message goes from one session to one or more sessions, or to `all`. Each
 recipient has its own **part** of the message, with a state: `open`, `blocked`
@@ -66,7 +76,8 @@ SQLite /var/lib/shineboard/board.db (WAL)  ──  every hour VACUUM INTO /var/b
 | `shineboard/web.py` | The owner's read-only view. |
 | `shineboard/db.py` | The schema, SQLite's settings and transactions. |
 | `shineboard/importer.py` | The Markdown board in, and out again. |
-| `shineboard/logs.py` | The sessions' logs: entries, their import from a log doc, the Markdown export. |
+| `shineboard/logs.py` | The sessions' logs: entries, their import from a log doc, the Markdown export, the handoff form's check. |
+| `shineboard/releases.py` | The release history: its rows, their import from releases.md, the export, and the release step's draft. |
 | `shineboard/app.py`, `cli.py`, `config.py` | The application, the `shineboard` command, the settings. |
 
 ## Security
@@ -145,8 +156,9 @@ sudo mv /opt/shineboard/src.old /opt/shineboard/src
 sudo systemctl restart shineboard
 ```
 
-0.3.0's logs are tables of their own in the same database: an older ShineBoard
-leaves them alone, so going back keeps them for the next update.
+0.3.0's logs and 0.4.0's releases are tables of their own in the same
+database: an older ShineBoard leaves them alone, so going back keeps them for
+the next update.
 
 ## Connecting Claude
 
@@ -210,6 +222,9 @@ old Markdown table (`--all` for every message).
 | `shineboard import - --source board\|archive [--replace] < FILE` | The Markdown board in. |
 | `shineboard export [--all]` | The board out, as the Markdown table. |
 | `shineboard backup` | A backup now (the timer makes one every hour). |
+| `shineboard log import --session NAME FILE…` / `export --session NAME \| --all --dir DIR [--skip-private]` / `private` / `list` | The sessions' logs: a log doc in, a log out as Markdown. |
+| `shineboard release import FILE --source claude/releases.md` / `export [--out]` / `draft [--since] [--until]` / `list [--row V]` | The release history in and out, and the release step's draft. |
+| `shineboard --database COPY …` | Any of these on another database, such as a backup's copy. |
 
 The logs: `journalctl -u shineboard` and `/var/log/caddy/shineboard.log`. The
 health: `https://mcp.shinerium.org/healthz` answers `ok`.
@@ -246,7 +261,10 @@ server can reach it.
   cookie secret, the OAuth tables and the addresses of failed logins), checks
   it with `PRAGMA integrity_check`, and puts it in
   `/var/backups/shineboard-nas` as `board-YYYYMMDD.db` (UTC) beside a
-  `SHA256SUMS`. Three days are kept there. A restore from such a copy needs
+  `SHA256SUMS`. From the same copy it writes `logs-YYYYMMDD/`: each session's
+  log as one Markdown file, as its "Session log" download gives it (the
+  private ones left out), and `releases.md`; the sums cover them too. Three
+  days are kept there. A restore from such a copy needs
   `shineboard set-password` and the connector again.
 - **The NAS's key:** the account `boardnas` logs in only with that key, and
   only to `shineboard-nas-serve`, its forced command with `restrict`. It allows

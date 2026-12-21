@@ -50,6 +50,20 @@ def test_import_and_export_byte_for_byte(conn):
     assert conn.execute("SELECT count(*) FROM log_entries").fetchone()[0] == 3
 
 
+def test_write_names_the_missing_lines_of_the_form(conn):
+    whole = ("- Done: x\n- Needs: nothing\n- Versions bumped: none\n- Files: a\n- Touched outside my area: none\n"
+             "- Tests: ok\n- Docs refreshed: none\n- Open: none")
+    assert "lacks" not in logs.write(conn, "COM", "a whole note", whole, now=T0)
+    out = logs.write(conn, "COM", "a short note", "- Done: x\n- **Open:** y", now=T0)
+    assert ("The handoff form lacks: Needs, Versions bumped, Files, Touched outside my area, Tests, Docs refreshed "
+            "(claude/working-agreement.md") in out
+    assert out.endswith("A missing Needs line is a missing release decision.")
+    eid = entry_id(out)
+    out = logs.write(conn, "COM", body="- Needs: nothing\n- Tests: ok", entry=eid, append=True, now=T0)
+    assert "lacks: Versions bumped, Files, Touched outside my area, Docs refreshed (" in out and "missing Needs" not in out
+    assert logs.missing_lines(whole) == [] and logs.missing_lines("") == list(logs.LINE_NAMES)
+
+
 def test_an_import_with_fewer_entries_is_refused(conn):
     logs.import_docs(conn, "COM", [("claude/common-issues.md", DOC)], now=T0)
     logs.write(conn, "COM", "on the board", "- Done: a note.", now=T0)

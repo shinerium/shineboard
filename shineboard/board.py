@@ -436,6 +436,11 @@ def brief(conn: sqlite3.Connection, session: str, now: dt.datetime | None = None
     from . import logs  # the log module builds on this one
 
     out.extend(logs.brief_lines(conn, session))
+    from . import releases  # the release module builds on this one too
+
+    line = releases.brief_line(conn)
+    if line:
+        out.append(line)
 
     out.append("")
     out.append("Next: board_read(ids=[…]) for a message in full; board_set_part(id=…, session=\""

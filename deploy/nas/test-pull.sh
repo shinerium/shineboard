@@ -13,7 +13,8 @@ W
 chmod 755 "$wrap"
 rsync -a -e "$wrap" fake:/ "$dir/"
 ls -l "$dir"
-(cd "$dir" && sha256sum -c SHA256SUMS)
+(cd "$dir" && sha256sum -c --quiet SHA256SUMS && echo "SHA256SUMS: $(wc -l < SHA256SUMS) files OK")
+ls -l "$dir"/logs-*/ | head -20
 for t in oauth_tokens oauth_codes oauth_pending oauth_clients login_failures; do
   printf '%s %s\n' "$t" "$(sqlite3 -readonly "$dir"/board-*.db "SELECT count(*) FROM $t")"
 done

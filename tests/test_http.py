@@ -115,6 +115,17 @@ async def call_tools(url: str, token: str) -> tuple[list[str], str]:
                 assert "Open: y" in found.content[0].text, found
                 read = await session.call_tool("log_read", {"session": "COM"})
                 assert "a note over MCP" in read.content[0].text
+                assert "The handoff form lacks: Needs" in wrote.content[0].text
+                rel = await session.call_tool(
+                    "release_write", {"session": "COM", "version": "0.3.0", "date": "planned", "needs": "new genesis"}
+                )
+                assert not rel.is_error and "written, on top" in rel.content[0].text, rel
+                denied = await session.call_tool("release_write", {"session": "FHS", "version": "0.3.0", "kind": "x"})
+                assert denied.is_error and "COM's" in denied.content[0].text
+                listed_rel = await session.call_tool("release_read", {})
+                assert "- 0.3.0 · planned" in listed_rel.content[0].text
+                drafted = await session.call_tool("release_draft", {"since": "2026-01-01"})
+                assert "The release step's draft" in drafted.content[0].text
                 result = await session.call_tool("board_brief", {"session": "COM"})
                 bad = await session.call_tool("board_brief", {"session": "NOPE"})
                 assert bad.is_error and "unknown session" in bad.content[0].text
@@ -149,7 +160,8 @@ def test_oauth_flow_and_mcp(live):
         names, brief = anyio.run(call_tools, live.resource, tok["access_token"])
         assert {"board_brief", "board_read", "board_post", "board_set_part", "board_find", "board_tasks",
                 "board_set_task", "board_decisions", "board_record_decision", "board_overview",
-                "log_write", "log_read", "log_find", "log_import"} <= set(names)
+                "log_write", "log_read", "log_find", "log_import", "release_read", "release_write",
+                "release_draft"} <= set(names)
         assert "Waiting for COM (1):" in brief and "PQ → COM — A test message" in brief
         assert "Your log (1 entries)" in brief and "Open: y" in brief
         # The refresh token turns once.
@@ -268,9 +280,23 @@ def test_web_view(live):
         assert c.get(f"/board/log/FHS/{eid}").status_code == 404
         assert c.get("/board/log/NOPE.md").status_code == 404 and c.get("/board/log/..%2Fx").status_code == 404
         assert c.get("/board/style.css").headers["content-type"].startswith("text/css")
+        # The release history: its page, a link in the bar, and the download.
+        with db.opened(live.database) as conn:
+            from shineboard import releases
+
+            releases.import_doc(conn, "claude/releases.md",
+                                "# Releases\n\n| Version | Date | Kind |\n| --- | --- | --- |\n| 0.3.0 | planned | a <i>x</i> |\n")
+        page = c.get("/board/releases")
+        assert page.status_code == 200 and "<a href='/board/releases'>Releases</a>" in page.text
+        assert "a &lt;i&gt;x&lt;/i&gt;" in page.text and "<i>x" not in page.text
+        rel = c.get("/board/releases.md")
+        assert rel.status_code == 200 and rel.headers["content-disposition"] == 'attachment; filename="releases.md"'
+        assert rel.text == "# Releases\n\n| Version | Date | Kind |\n| --- | --- | --- |\n| 0.3.0 | planned | a <i>x</i> |\n"
+        assert rel.headers["content-security-policy"] == "default-src 'none'; sandbox"
         c.get("/board/logout")
         assert c.get("/board").status_code == 303
         assert c.get("/board/log/COM.md").status_code == 303
+        assert c.get("/board/releases.md").status_code == 303 and c.get("/board/releases").status_code == 303
         # The owner's view counts failed logins as the OAuth login does (a good login cleared the earlier one).
         for _ in range(5):
             assert c.post("/board/login", data={"password": "wrong password!!"}).status_code == 401

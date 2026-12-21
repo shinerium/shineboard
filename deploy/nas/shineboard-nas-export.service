@@ -3,7 +3,8 @@
 # Part of ShineBoard, the Shinerium sessions' board.
 #
 # The board's daily copy for the NAS, without the credentials
-# (/usr/local/sbin/shineboard-nas-export; BX's #640).
+# (/usr/local/sbin/shineboard-nas-export; BX's #640), with the logs and the
+# release history as Markdown beside it.
 
 [Unit]
 Description=ShineBoard's daily copy for the NAS
@@ -14,6 +15,9 @@ Type=oneshot
 User=shineboard
 Group=shineboard
 SupplementaryGroups=boardnas
+Environment=SHINEBOARD_CONFIG=/etc/shineboard/shineboard.toml
+Environment=PYTHONPATH=/opt/shineboard/src
+Environment=PYTHONDONTWRITEBYTECODE=1
 ExecStart=/usr/local/sbin/shineboard-nas-export
 UMask=0027
 Nice=10

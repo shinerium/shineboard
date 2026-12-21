@@ -152,9 +152,31 @@ def _index(conn: sqlite3.Connection, eid: int, session: str, heading: str, body:
     )
 
 
+def _line_rx(name: str) -> re.Pattern:
+    return re.compile(r"^- (?:\*\*)?" + re.escape(name) + r"(?:\*\*)?:(?:\*\*)?\s*(.*)$", re.IGNORECASE)
+
+
+def missing_lines(body: str) -> list[str]:
+    """The lines of the handoff form (LINE_NAMES) that a note lacks."""
+    lines = body.splitlines()
+    return [n for n in LINE_NAMES if not any(_line_rx(n).match(line) for line in lines)]
+
+
+def form_note(body: str) -> str:
+    """A word on a note that lacks lines of the handoff form; empty when whole."""
+    gone = missing_lines(body)
+    if not gone:
+        return ""
+    note = (f" The handoff form lacks: {', '.join(gone)} "
+            "(claude/working-agreement.md, \"Handoff and session log\"); write the entry again or append them.")
+    if "Needs" in gone:
+        note += " A missing Needs line is a missing release decision."
+    return note
+
+
 def handoff_line(body: str, name: str) -> str:
     """The text of a handoff line, such as Open or Needs, with its sub-bullets."""
-    rx = re.compile(r"^- (?:\*\*)?" + re.escape(name) + r"(?:\*\*)?:(?:\*\*)?\s*(.*)$", re.IGNORECASE)
+    rx = _line_rx(name)
     lines = body.splitlines()
     for i, line in enumerate(lines):
         m = rx.match(line)
@@ -226,7 +248,8 @@ def write(
             )
             _index(conn, row["id"], session, new_heading, new_body)
             board.audit(conn, session, client, "log_append" if append else "log_edit", f"entry {row['id']}", new_heading)
-            return f"{session}'s log: entry {row['id']} " + ("appended to" if append else "written again") + f": {board.lead(new_heading, 120)}"
+            return (f"{session}'s log: entry {row['id']} " + ("appended to" if append else "written again")
+                    + f": {board.lead(new_heading, 120)}." + form_note(new_body))
         if not heading or not body:
             raise LogError("a new entry needs a heading and a body")
         heading = _full_heading(conn, session, heading, now)
@@ -241,7 +264,7 @@ def write(
         _index(conn, eid, session, heading, body)
         conn.execute("UPDATE log_streams SET updated_at = ? WHERE session = ?", (t, session))
         board.audit(conn, session, client, "log_write", f"entry {eid}", heading)
-    return f"{session}'s log: entry {eid} written ({len(body)} characters): {board.lead(heading, 140)}"
+    return f"{session}'s log: entry {eid} written ({len(body)} characters): {board.lead(heading, 140)}." + form_note(body)
 
 
 def _check_heading(heading: str, session: str) -> None:

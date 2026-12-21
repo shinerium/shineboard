@@ -143,6 +143,36 @@ CREATE TABLE IF NOT EXISTS log_uploads (
     PRIMARY KEY (session, part)
 );
 
+-- The release history (shineboard/releases.py; COM's claude/releases.md until
+-- 22 December 2026): one row per release of the doc's Markdown table, kept as
+-- the line it is in the doc, in the order of `ord` (the newest highest). The
+-- doc's text before and after the table is in release_doc, so that the export
+-- gives the doc back. A row written again keeps its earlier line in
+-- release_history.
+CREATE TABLE IF NOT EXISTS release_doc (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    intro      TEXT NOT NULL DEFAULT '',
+    header     TEXT NOT NULL,              -- the table's head and its | --- | line
+    tail       TEXT NOT NULL DEFAULT '',
+    source     TEXT NOT NULL DEFAULT '',
+    filename   TEXT NOT NULL DEFAULT 'releases.md',
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS releases (
+    version    TEXT PRIMARY KEY,           -- 0.3.0, or 0.2.6-a0cc94a0 with its build
+    ord        INTEGER NOT NULL UNIQUE,
+    line       TEXT NOT NULL,              -- the row, with its line ending
+    source     TEXT NOT NULL DEFAULT 'mcp',  -- mcp, or import:<doc>
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS release_history (
+    version     TEXT NOT NULL,
+    line        TEXT NOT NULL,
+    replaced_at TEXT NOT NULL,
+    replaced_by TEXT NOT NULL DEFAULT ''
+);
+
 CREATE TABLE IF NOT EXISTS audit (
     id     INTEGER PRIMARY KEY,
     at     TEXT NOT NULL,

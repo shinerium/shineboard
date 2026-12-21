@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import datetime as dt
 import getpass
 import os
@@ -14,7 +15,7 @@ import re
 import secrets
 import sys
 
-from . import __version__, auth, board, db, importer, logs
+from . import __version__, auth, board, db, importer, logs, releases
 from .config import load
 
 
@@ -221,7 +222,8 @@ def cmd_log(cfg, args) -> int:
         print(summary)
         return 0
     if args.action == "export":
-        names = [r["session"] for r in logs.streams(conn) if r["n"]] if args.all else [args.session]
+        names = ([r["session"] for r in logs.streams(conn) if r["n"] and not (args.skip_private and r["private"])]
+                 if args.all else [args.session])
         if not names or not names[0]:
             print("shineboard log export --session NAME [--out FILE] | --all --dir DIR", file=sys.stderr)
             return 1
@@ -247,6 +249,46 @@ def cmd_log(cfg, args) -> int:
         print(f"{r['session']}: {r['n']} entries" + (f", newest {r['newest']}" if r["newest"] else "")
               + (f", from {r['source']}" if r["source"] else "") + flags)
     return 0
+
+
+def cmd_release(cfg, args) -> int:
+    """The release history: import releases.md, export it, the release step's draft, the list."""
+    conn = _conn(cfg)
+    try:
+        if args.action == "import":
+            if not args.file:
+                print("shineboard release import FILE [--source claude/releases.md] [--fewer] (- for standard input)",
+                      file=sys.stderr)
+                return 1
+            if args.file == "-":
+                text = sys.stdin.buffer.read().decode("utf-8")
+            else:
+                with open(args.file, encoding="utf-8", newline="") as f:
+                    text = f.read()
+            print(releases.import_doc(conn, args.source or os.path.basename(args.file) or "releases.md", text,
+                                      fewer=args.fewer))
+            return 0
+        if args.action == "export":
+            filename, text = releases.export(conn)
+            out = args.out or ""
+            if out:
+                if os.path.isdir(out):
+                    out = os.path.join(out, filename)
+                tmp = out + ".tmp"
+                with open(tmp, "w", encoding="utf-8", newline="") as f:
+                    f.write(text)
+                os.replace(tmp, out)
+            else:
+                sys.stdout.write(text)
+            return 0
+        if args.action == "draft":
+            sys.stdout.write(releases.draft(conn, args.since, args.until))
+            return 0
+        print(releases.read(conn, args.row))
+        return 0
+    except (board.BoardError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 1
 
 
 BACKUP_RE = re.compile(r"^board-(\d{8})-(\d{4})\.db$")
@@ -288,7 +330,7 @@ def cmd_check(cfg, args) -> int:
     ok = conn.execute("PRAGMA integrity_check").fetchone()[0]
     version = db.get_meta(conn, "schema_version")
     counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-              for t in ("messages", "parts", "tasks", "decisions", "log_entries", "oauth_clients")}
+              for t in ("messages", "parts", "tasks", "decisions", "log_entries", "releases", "oauth_clients")}
     print(f"integrity {ok}; schema {version}; " + ", ".join(f"{k} {v}" for k, v in counts.items()))
     print("password set" if db.get_meta(conn, "password_hash") else "NO PASSWORD: run shineboard set-password")
     return 0 if ok == "ok" else 1
@@ -308,6 +350,7 @@ def cmd_serve(cfg, args) -> int:
 def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="shineboard", description="ShineBoard: the Shinerium sessions' board.")
     p.add_argument("--config", help="the settings file (default $SHINEBOARD_CONFIG or /etc/shineboard/shineboard.toml)")
+    p.add_argument("--database", help="another database than the settings' (such as a copy, for an export)")
     p.add_argument("--version", action="version", version=f"ShineBoard {__version__}")
     sub = p.add_subparsers(dest="command", required=True)
     sub.add_parser("serve", help="run the server")
@@ -351,12 +394,24 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--out", help="export: write to this file")
     sp.add_argument("--all", action="store_true", help="export: every log that has entries")
     sp.add_argument("--dir", default=".", help="export --all: the folder")
+    sp.add_argument("--skip-private", action="store_true", help="export --all: leave the private logs out")
+    sp = sub.add_parser("release", help="the release history: import, export, draft, list")
+    sp.add_argument("action", choices=["import", "export", "draft", "list"])
+    sp.add_argument("file", nargs="?", default="", help="import: releases.md (- for standard input)")
+    sp.add_argument("--source", default="", help="import: the doc's name, such as claude/releases.md")
+    sp.add_argument("--fewer", action="store_true", help="import: replace the imported rows even with fewer")
+    sp.add_argument("--out", help="export: write to this file or folder")
+    sp.add_argument("--since", default="", help="draft: from this day (default: the last release's)")
+    sp.add_argument("--until", default="", help="draft: to this day")
+    sp.add_argument("--row", default="", help="list: one release's row in full, such as 0.3.0")
     args = p.parse_args(argv)
     cfg = load(args.config)
+    if args.database:
+        cfg = dataclasses.replace(cfg, database=args.database)
     handlers = {
         "serve": cmd_serve, "init": cmd_init, "set-password": cmd_set_password, "token": cmd_token,
         "clients": cmd_clients, "sessions": cmd_sessions, "import": cmd_import, "export": cmd_export,
-        "backup": cmd_backup, "check": cmd_check, "log": cmd_log,
+        "backup": cmd_backup, "check": cmd_check, "log": cmd_log, "release": cmd_release,
     }
     return handlers[args.command](cfg, args)
 

@@ -9,7 +9,9 @@
 # cookie secret, the OAuth tables and the addresses of failed logins. The
 # copy is checked with PRAGMA integrity_check, moved into the NAS's directory
 # as board-<UTC date>.db, and a SHA256SUMS of the copies kept is written beside
-# them. shineboard-nas-export.service runs it once a day as the user shineboard;
+# them. From the same copy the sessions' logs and the release history are
+# written as Markdown into logs-<UTC date>/, one file a log as its "Session
+# log" download gives it (the private logs, SEC's, left out) and releases.md. shineboard-nas-export.service runs it once a day as the user shineboard;
 # the NAS reads the directory through shineboard-nas-serve.
 #
 # A restore from such a copy needs the owner's password set again
@@ -22,6 +24,9 @@ src=${SHINEBOARD_BACKUP_DIR:-/var/backups/shineboard}
 out=${SHINEBOARD_NAS_DIR:-/var/backups/shineboard-nas}
 stage=${SHINEBOARD_NAS_STAGE:-/var/backups/shineboard-nas-stage}
 keep=${SHINEBOARD_NAS_KEEP:-3}
+py=${SHINEBOARD_PYTHON:-/opt/shineboard/venv/bin/python}
+export PYTHONPATH=${PYTHONPATH:-/opt/shineboard/src} PYTHONDONTWRITEBYTECODE=1
+export SHINEBOARD_CONFIG=${SHINEBOARD_CONFIG:-/etc/shineboard/shineboard.toml}
 group=${SHINEBOARD_NAS_GROUP:-boardnas}
 max_age=${SHINEBOARD_NAS_MAX_AGE:-7200}
 
@@ -38,7 +43,8 @@ fi
 
 day=$(date -u +%Y%m%d)
 tmp=$(mktemp "$stage/board-$day.XXXXXX")
-trap 'rm -f -- "$tmp" "$tmp-journal"' EXIT
+md=$(mktemp -d "$stage/logs-$day.XXXXXX")
+trap 'rm -f -- "$tmp" "$tmp-journal"; rm -rf -- "$md"' EXIT
 cp -- "$src/$newest" "$tmp"
 
 sqlite3 -bail "$tmp" >/dev/null <<'SQL'
@@ -67,21 +73,35 @@ if [[ "$left" != 0 ]]; then
   exit 1
 fi
 
+# The logs and the release history as Markdown, read from the copy.
+"$py" -m shineboard.cli --database "$tmp" log export --all --skip-private --dir "$md"
+"$py" -m shineboard.cli --database "$tmp" release export --out "$md"
+logs_n=$(find "$md" -maxdepth 1 -type f -name '*.md' | wc -l)
+
 # Made in the stage, which only the user shineboard reads, and handed to the
 # NAS's group only once the credentials are out.
 chmod 0640 -- "$tmp"
 chgrp -- "$group" "$tmp"
+find "$md" -maxdepth 1 -type f -name '*.md' -exec chmod 0640 {} + -exec chgrp "$group" {} +
+chmod 0750 -- "$md"
+chgrp -- "$group" "$md"
 mv -f -- "$tmp" "$out/board-$day.db"
+rm -rf -- "$out/logs-$day"
+mv -- "$md" "$out/logs-$day"
 trap - EXIT
 
 # The newest $keep copies stay; the NAS keeps its own days.
 find "$out" -maxdepth 1 -type f -name 'board-[0-9]*.db' -printf '%f\n' | sort -r | tail -n +"$((keep + 1))" |
   while read -r old; do rm -f -- "$out/$old"; done
+find "$out" -maxdepth 1 -type d -name 'logs-[0-9]*' -printf '%f\n' | sort -r | tail -n +"$((keep + 1))" |
+  while read -r old; do rm -rf -- "${out:?}/$old"; done
 
 sums=$(mktemp "$stage/SHA256SUMS.XXXXXX")
-(cd "$out" && find . -maxdepth 1 -type f -name 'board-[0-9]*.db' -printf '%f\n' | sort | xargs -r sha256sum --) > "$sums"
+(cd "$out" && { find . -maxdepth 1 -type f -name 'board-[0-9]*.db' -printf '%f\n'
+                 find . -mindepth 2 -maxdepth 2 -type f -path './logs-[0-9]*/*.md' -printf '%P\n'; } |
+  sort | xargs -r sha256sum --) > "$sums"
 chmod 0640 -- "$sums"
 chgrp -- "$group" "$sums"
 mv -f -- "$sums" "$out/SHA256SUMS"
 
-echo "The NAS's copy: board-$day.db from $newest, $(wc -l < "$out/SHA256SUMS") kept."
+echo "The NAS's copy: board-$day.db from $newest and logs-$day/ ($logs_n Markdown files); $(wc -l < "$out/SHA256SUMS") files in SHA256SUMS."

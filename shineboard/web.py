@@ -19,7 +19,7 @@ import anyio
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from . import auth, board, db, logs
+from . import auth, board, db, logs, releases
 from .config import Config
 
 STYLE = """
@@ -94,7 +94,7 @@ class Web:
     def _frame(self, title: str, body: str, status: int = 200) -> Response:
         nav = (
             "<nav><a href='/board'><strong>ShineBoard</strong></a><a href='/board/tasks'>Tasks</a>"
-            "<a href='/board/decisions'>Decisions</a><a href='/board/logout'>Log out</a>"
+            "<a href='/board/decisions'>Decisions</a><a href='/board/releases'>Releases</a><a href='/board/logout'>Log out</a>"
             "<form method='get' action='/board/find'><input type='search' name='q' placeholder='Search'>"
             "<button type='submit'>Find</button></form></nav>"
         )
@@ -113,6 +113,8 @@ class Web:
             ("/board/decisions", ["GET"], self.decisions),
             ("/board/log/{file}", ["GET"], self.log),
             ("/board/log/{name}/{entry:int}", ["GET"], self.log_entry),
+            ("/board/releases", ["GET"], self.releases),
+            ("/board/releases.md", ["GET"], self.releases_md),
         ]
 
     async def style(self, request: Request) -> Response:
@@ -269,6 +271,48 @@ class Web:
             f"<a href='/board/log/{esc(name)}' class='muted'>{count} entries · {esc(newest)}</a>"
         )
 
+    @staticmethod
+    def _markdown(filename: str, text: str, fallback: str) -> Response:
+        safe = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or fallback
+        return Response(
+            text.encode("utf-8"),
+            media_type="text/markdown; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{safe}"',
+                "X-Content-Type-Options": "nosniff",
+                "Content-Security-Policy": "default-src 'none'; sandbox",
+                "Cache-Control": "no-store",
+            },
+        )
+
+    async def releases(self, request: Request) -> Response:
+        """/board/releases lists the release history; its button downloads releases.md."""
+        if not await self._authed(request):
+            return self._need_login(request)
+
+        def fn(conn):
+            return [(r["version"], releases.cells(r["line"]) + ["", "", "", ""]) for r in releases._rows(conn)]
+
+        rows = await self._run(fn)
+        items = "".join(
+            f"<tr><td>{esc(v)}</td><td class='muted'>{esc(board.lead(c[1], 80))}</td><td>{esc(board.lead(c[2], 200))}</td>"
+            f"<td class='muted'>{esc(board.lead(c[4], 160))}</td></tr>"
+            for v, c in rows
+        )
+        body = (
+            "<h1>Releases</h1><p><a class='button' href='/board/releases.md' download>releases.md</a> "
+            f"<span class='muted'>{len(rows)} releases, the newest first</span></p>"
+            + (f"<table><tr><th>Version</th><th>Date</th><th>Kind</th><th>Needs</th></tr>{items}</table>"
+               if rows else "<p class='muted'>None on the board yet.</p>")
+        )
+        return self._frame("Releases", body)
+
+    async def releases_md(self, request: Request) -> Response:
+        if not await self._authed(request):
+            return self._need_login(request)
+        filename, text = await self._run(releases.export)
+        return self._markdown(filename, text, "releases.md")
+
     async def log(self, request: Request) -> Response:
         """/board/log/NAME.md downloads the log as one Markdown file; /board/log/NAME lists its entries."""
         if not await self._authed(request):
@@ -295,17 +339,7 @@ class Web:
             return self._frame("Not found", "<h1>No such session</h1>", 404)
         if download:
             filename, text = found
-            safe = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or f"{name.lower()}-log.md"
-            return Response(
-                text.encode("utf-8"),
-                media_type="text/markdown; charset=utf-8",
-                headers={
-                    "Content-Disposition": f'attachment; filename="{safe}"',
-                    "X-Content-Type-Options": "nosniff",
-                    "Content-Security-Policy": "default-src 'none'; sandbox",
-                    "Cache-Control": "no-store",
-                },
-            )
+            return self._markdown(filename, text, f"{name.lower()}-log.md")
         rows, stream = found
         items = "".join(
             f"<tr><td><a href='/board/log/{esc(name)}/{r['id']}'>{r['id']}</a></td><td class='muted'>{esc(r['day'])}</td>"
