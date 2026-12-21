@@ -99,6 +99,50 @@ CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
     tokenize = 'unicode61 remove_diacritics 2'
 );
 
+-- The sessions' logs (shineboard/logs.py): a session's handoff notes, one entry
+-- each, in the order of `ord` (the newest highest). A stream keeps what its log
+-- doc had before and after its entries, so that the Markdown export gives the
+-- doc back. Nothing is deleted: an entry written again keeps its earlier text
+-- in log_history.
+CREATE TABLE IF NOT EXISTS log_streams (
+    session    TEXT PRIMARY KEY,
+    intro      TEXT NOT NULL DEFAULT '',
+    tail       TEXT NOT NULL DEFAULT '',
+    source     TEXT NOT NULL DEFAULT '',   -- the doc an import came from, such as claude/common-issues.md
+    filename   TEXT NOT NULL DEFAULT '',   -- the export's file name
+    private    INTEGER NOT NULL DEFAULT 0, -- left out of other sessions' searches (SEC's)
+    updated_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS log_entries (
+    id         INTEGER PRIMARY KEY,
+    session    TEXT NOT NULL,
+    ord        INTEGER NOT NULL,
+    day        TEXT NOT NULL DEFAULT '',   -- YYYY-MM-DD, from the heading
+    heading    TEXT NOT NULL,              -- the heading's line after '### '
+    body       TEXT NOT NULL,              -- everything after the heading's text, as written
+    source     TEXT NOT NULL DEFAULT 'mcp',  -- mcp, or import:<doc>
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (session, ord)
+);
+CREATE INDEX IF NOT EXISTS log_entries_day ON log_entries(day);
+CREATE TABLE IF NOT EXISTS log_history (
+    entry_id    INTEGER NOT NULL REFERENCES log_entries(id),
+    heading     TEXT NOT NULL,
+    body        TEXT NOT NULL,
+    replaced_at TEXT NOT NULL,
+    replaced_by TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS log_uploads (
+    session TEXT NOT NULL,
+    part    INTEGER NOT NULL,
+    parts   INTEGER NOT NULL,
+    source  TEXT NOT NULL,
+    text    TEXT NOT NULL,
+    at      TEXT NOT NULL,
+    PRIMARY KEY (session, part)
+);
+
 CREATE TABLE IF NOT EXISTS audit (
     id     INTEGER PRIMARY KEY,
     at     TEXT NOT NULL,

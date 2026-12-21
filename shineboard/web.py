@@ -19,7 +19,7 @@ import anyio
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from . import auth, board, db
+from . import auth, board, db, logs
 from .config import Config
 
 STYLE = """
@@ -39,6 +39,7 @@ nav form { margin-left: auto; display: flex; gap: 6px; }
 input[type=search], input[type=password] { padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); color: var(--fg); }
 button { padding: 6px 12px; border: 1px solid var(--accent); border-radius: 6px; background: var(--accent); color: var(--bg); cursor: pointer; }
 button.secondary { background: transparent; color: var(--accent); }
+a.button { display: inline-block; padding: 2px 10px; border: 1px solid var(--accent); border-radius: 6px; text-decoration: none; font-size: .9rem; }
 table { width: 100%; border-collapse: collapse; } td, th { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; font-size: .85rem; }
 .muted { color: var(--muted); } .error { color: var(--open); }
@@ -110,6 +111,8 @@ class Web:
             ("/board/find", ["GET"], self.find),
             ("/board/tasks", ["GET"], self.tasks),
             ("/board/decisions", ["GET"], self.decisions),
+            ("/board/log/{file}", ["GET"], self.log),
+            ("/board/log/{name}/{entry:int}", ["GET"], self.log_entry),
         ]
 
     async def style(self, request: Request) -> Response:
@@ -169,12 +172,13 @@ class Web:
 
         def fn(conn):
             now = db.utcnow()
+            counts = logs.overview(conn)
             sessions = []
             for s in conn.execute("SELECT * FROM sessions ORDER BY name").fetchall():
                 waiting = conn.execute(
                     "SELECT count(*) FROM parts WHERE session = ? AND state IN ('open', 'blocked', 'waiting')", (s["name"],)
                 ).fetchone()[0]
-                sessions.append((s["name"], waiting, s["last_brief_at"] or "never"))
+                sessions.append((s["name"], waiting, s["last_brief_at"] or "never", counts.get(s["name"], (0, ""))))
             recent = conn.execute("SELECT * FROM messages ORDER BY id DESC LIMIT 400").fetchall()
             active = [m for m in recent if board.is_active(m, board._parts(conn, m["id"]), now)][:80]
             return sessions, self._rows(conn, active)
@@ -182,12 +186,12 @@ class Web:
         sessions, table = await self._run(fn)
         cells = "".join(
             f"<tr><td><a href='/board/s/{esc(n)}'>{esc(n)}</a></td><td class='{'state-open' if w else 'muted'}'>{w}</td>"
-            f"<td class='muted'>{esc(b)}</td></tr>"
-            for n, w, b in sessions
+            f"<td class='muted'>{esc(b)}</td><td>{self._log_cell(n, count, newest)}</td></tr>"
+            for n, w, b, (count, newest) in sessions
         )
         body = (
-            "<h1>The board</h1><h2>Sessions</h2><table><tr><th>Session</th><th>Waiting for it</th><th>Last brief</th></tr>"
-            f"{cells}</table><h2>Active messages</h2>{table}"
+            "<h1>The board</h1><h2>Sessions</h2><table><tr><th>Session</th><th>Waiting for it</th><th>Last brief</th>"
+            f"<th>Session log</th></tr>{cells}</table><h2>Active messages</h2>{table}"
         )
         return self._frame("Board", body)
 
@@ -243,17 +247,97 @@ class Web:
                 "AND p.state IN ('open', 'blocked', 'waiting') ORDER BY m.id DESC", (name,)
             ).fetchall()
             recent = conn.execute("SELECT * FROM messages WHERE sender = ? ORDER BY id DESC LIMIT 30", (name,)).fetchall()
-            return self._rows(conn, waiting), self._rows(conn, theirs), self._rows(conn, recent)
+            counts = logs.overview(conn).get(name, (0, ""))
+            return self._rows(conn, waiting), self._rows(conn, theirs), self._rows(conn, recent), counts
 
         found = await self._run(fn)
         if found is None:
             return self._frame("Not found", "<h1>No such session</h1>", 404)
-        waiting, theirs, recent = found
+        waiting, theirs, recent, (count, newest) = found
         body = (
-            f"<h1>{esc(name)}</h1><h2>Waiting for {esc(name)}</h2>{waiting}"
+            f"<h1>{esc(name)}</h1><p>{self._log_cell(name, count, newest)}</p><h2>Waiting for {esc(name)}</h2>{waiting}"
             f"<h2>{esc(name)}'s messages others have open</h2>{theirs}<h2>Sent by {esc(name)}, newest</h2>{recent}"
         )
         return self._frame(name, body)
+
+    @staticmethod
+    def _log_cell(name: str, count: int, newest: str) -> str:
+        if not count:
+            return "<span class='muted'>none yet</span>"
+        return (
+            f"<a class='button' href='/board/log/{esc(name)}.md' download>Session log</a> "
+            f"<a href='/board/log/{esc(name)}' class='muted'>{count} entries · {esc(newest)}</a>"
+        )
+
+    async def log(self, request: Request) -> Response:
+        """/board/log/NAME.md downloads the log as one Markdown file; /board/log/NAME lists its entries."""
+        if not await self._authed(request):
+            return self._need_login(request)
+        file = request.path_params["file"]
+        download = file.endswith(".md")
+        name = (file[:-3] if download else file).upper()
+        if not board.SESSION_NAME.fullmatch(name):
+            return self._frame("Not found", "<h1>No such session</h1>", 404)
+
+        def fn(conn):
+            if conn.execute("SELECT 1 FROM sessions WHERE name = ?", (name,)).fetchone() is None:
+                return None
+            if download:
+                return logs.export(conn, name)
+            rows = conn.execute(
+                "SELECT id, day, heading FROM log_entries WHERE session = ? ORDER BY ord DESC", (name,)
+            ).fetchall()
+            stream = conn.execute("SELECT * FROM log_streams WHERE session = ?", (name,)).fetchone()
+            return rows, stream
+
+        found = await self._run(fn)
+        if found is None:
+            return self._frame("Not found", "<h1>No such session</h1>", 404)
+        if download:
+            filename, text = found
+            safe = re.sub(r"[^A-Za-z0-9._-]", "_", filename) or f"{name.lower()}-log.md"
+            return Response(
+                text.encode("utf-8"),
+                media_type="text/markdown; charset=utf-8",
+                headers={
+                    "Content-Disposition": f'attachment; filename="{safe}"',
+                    "X-Content-Type-Options": "nosniff",
+                    "Content-Security-Policy": "default-src 'none'; sandbox",
+                    "Cache-Control": "no-store",
+                },
+            )
+        rows, stream = found
+        items = "".join(
+            f"<tr><td><a href='/board/log/{esc(name)}/{r['id']}'>{r['id']}</a></td><td class='muted'>{esc(r['day'])}</td>"
+            f"<td>{esc(r['heading'])}</td></tr>"
+            for r in rows
+        )
+        about = []
+        if stream is not None and stream["source"]:
+            about.append(f"imported from <code>{esc(stream['source'])}</code>")
+        if stream is not None and stream["private"]:
+            about.append("private: left out of other sessions' searches")
+        body = (
+            f"<h1>{esc(name)}'s log</h1><p><a class='button' href='/board/log/{esc(name)}.md' download>Session log</a> "
+            f"<span class='muted'>{len(rows)} entries{('; ' + '; '.join(about)) if about else ''}</span></p>"
+            + (f"<table><tr><th>Entry</th><th>Date</th><th>Heading</th></tr>{items}</table>" if rows else "<p class='muted'>No entries.</p>")
+        )
+        return self._frame(f"{name}'s log", body)
+
+    async def log_entry(self, request: Request) -> Response:
+        if not await self._authed(request):
+            return self._need_login(request)
+        name = request.path_params["name"].upper()
+        eid = request.path_params["entry"]
+        row = await self._run(lambda conn: conn.execute(
+            "SELECT * FROM log_entries WHERE id = ? AND session = ?", (eid, name)).fetchone())
+        if row is None:
+            return self._frame("Not found", "<h1>No such entry</h1>", 404)
+        body = (
+            f"<p class='muted'><a href='/board/log/{esc(name)}'>{esc(name)}'s log</a> · entry {row['id']} · "
+            f"{esc(row['source'])}</p><h1>{esc(row['heading'])}</h1><div class='body'>{render(row['body'])}</div>"
+        )
+        return self._frame(f"{name} {row['id']}", body)
 
     async def find(self, request: Request) -> Response:
         if not await self._authed(request):

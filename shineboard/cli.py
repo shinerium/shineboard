@@ -14,7 +14,7 @@ import re
 import secrets
 import sys
 
-from . import __version__, auth, board, db, importer
+from . import __version__, auth, board, db, importer, logs
 from .config import load
 
 
@@ -189,6 +189,66 @@ def cmd_export(cfg, args) -> int:
     return 0
 
 
+def cmd_log(cfg, args) -> int:
+    """The sessions' logs: import a log doc, export a log, mark one private, list them."""
+    conn = _conn(cfg)
+    if args.action == "import":
+        if not args.session or not args.files:
+            print("shineboard log import --session NAME [--source DOC] FILE... (the oldest doc first; - for standard input)",
+                  file=sys.stderr)
+            return 1
+        docs = []
+        for i, path in enumerate(args.files):
+            if path == "-":
+                text = sys.stdin.buffer.read().decode("utf-8")
+            else:
+                try:
+                    with open(path, encoding="utf-8", newline="") as f:
+                        text = f.read()
+                except OSError as e:
+                    print(f"cannot read {path}: {e.strerror}; give the file on standard input: - < FILE", file=sys.stderr)
+                    return 1
+            source = (args.source[i] if args.source and i < len(args.source) else os.path.basename(path)) or "stdin"
+            docs.append((source, text))
+        try:
+            summary, notes = logs.import_docs(conn, args.session, docs, entries_only=args.entries_only,
+                                              older=args.older, heading=args.heading)
+        except board.BoardError as e:
+            print(e, file=sys.stderr)
+            return 1
+        for n in notes:
+            print(f"note: {n}", file=sys.stderr)
+        print(summary)
+        return 0
+    if args.action == "export":
+        names = [r["session"] for r in logs.streams(conn) if r["n"]] if args.all else [args.session]
+        if not names or not names[0]:
+            print("shineboard log export --session NAME [--out FILE] | --all --dir DIR", file=sys.stderr)
+            return 1
+        for name in names:
+            filename, text = logs.export(conn, name)
+            out = os.path.join(args.dir, filename) if args.all else args.out
+            if out:
+                tmp = out + ".tmp"
+                with open(tmp, "w", encoding="utf-8", newline="") as f:
+                    f.write(text)
+                os.replace(tmp, out)
+            else:
+                sys.stdout.write(text)
+        return 0
+    if args.action == "private":
+        if not args.session or args.set not in ("on", "off"):
+            print("shineboard log private --session NAME --set on|off", file=sys.stderr)
+            return 1
+        print(logs.set_private(conn, args.session, args.set == "on"))
+        return 0
+    for r in logs.streams(conn):
+        flags = " private" if r["private"] else ""
+        print(f"{r['session']}: {r['n']} entries" + (f", newest {r['newest']}" if r["newest"] else "")
+              + (f", from {r['source']}" if r["source"] else "") + flags)
+    return 0
+
+
 BACKUP_RE = re.compile(r"^board-(\d{8})-(\d{4})\.db$")
 
 
@@ -227,7 +287,8 @@ def cmd_check(cfg, args) -> int:
     conn = _conn(cfg)
     ok = conn.execute("PRAGMA integrity_check").fetchone()[0]
     version = db.get_meta(conn, "schema_version")
-    counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0] for t in ("messages", "parts", "tasks", "decisions", "oauth_clients")}
+    counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
+              for t in ("messages", "parts", "tasks", "decisions", "log_entries", "oauth_clients")}
     print(f"integrity {ok}; schema {version}; " + ", ".join(f"{k} {v}" for k, v in counts.items()))
     print("password set" if db.get_meta(conn, "password_hash") else "NO PASSWORD: run shineboard set-password")
     return 0 if ok == "ok" else 1
@@ -276,12 +337,24 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--out", help="write to this file instead of standard output")
     sub.add_parser("backup", help="a consistent copy of the database, with retention")
     sub.add_parser("check", help="the database's integrity and counts")
+    sp = sub.add_parser("log", help="the sessions' logs: import, export, private, list")
+    sp.add_argument("action", choices=["import", "export", "private", "list"])
+    sp.add_argument("--set", choices=["on", "off"], help="private: on or off")
+    sp.add_argument("--session", default="")
+    sp.add_argument("files", nargs="*", default=[], help="import: the log docs, the oldest first (- for standard input)")
+    sp.add_argument("--source", action="append", help="import: each doc's name, such as claude/common-issues.md")
+    sp.add_argument("--entries-only", action="store_true", help="import: the entries alone (a log inside a larger doc)")
+    sp.add_argument("--older", action="store_true", help="import: entries older than those on the board, added below")
+    sp.add_argument("--heading", default="", help="import: a regular expression for an entry's heading after '### '")
+    sp.add_argument("--out", help="export: write to this file")
+    sp.add_argument("--all", action="store_true", help="export: every log that has entries")
+    sp.add_argument("--dir", default=".", help="export --all: the folder")
     args = p.parse_args(argv)
     cfg = load(args.config)
     handlers = {
         "serve": cmd_serve, "init": cmd_init, "set-password": cmd_set_password, "token": cmd_token,
         "clients": cmd_clients, "sessions": cmd_sessions, "import": cmd_import, "export": cmd_export,
-        "backup": cmd_backup, "check": cmd_check,
+        "backup": cmd_backup, "check": cmd_check, "log": cmd_log,
     }
     return handlers[args.command](cfg, args)
 

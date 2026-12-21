@@ -20,7 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import board, db, metrics
+from . import board, db, logs, metrics
 from .config import Config
 
 SessionArg = Annotated[str, Field(description="Your session's prefix, such as COM or FHS")]
@@ -200,6 +200,79 @@ def register(server: MCPServer, store: Store) -> None:
     )
     async def board_overview() -> str:
         return await store.run(board.overview)
+
+    @server.tool(
+        description=(
+            "Write your session's handoff note into its log (claude/working-agreement.md, \"Handoff and session log\"). "
+            "`heading` is the line after `### `; without a date the board puts `<date> · <session> · ` first. `body` is "
+            "the note's lines (Done, Needs, Versions bumped, Files, Touched outside my area, Tests, Docs refreshed, Open). "
+            "With `entry`, your earlier entry is written again, or `append` adds to it; the earlier text is kept."
+        ),
+        annotations=WRITE,
+        structured_output=False,
+    )
+    async def log_write(
+        session: SessionArg,
+        heading: Annotated[str, Field(description="One line, such as 'built on 0.2.6-b0c8c6c9: what was done'")] = "",
+        body: Annotated[str, Field(description="The note's lines, Markdown")] = "",
+        entry: Annotated[int | None, Field(description="Your entry to write again or append to")] = None,
+        append: Annotated[bool, Field(description="Add body to the end of the entry instead of replacing it")] = False,
+    ) -> str:
+        return await store.run(logs.write, session, heading, body, entry, append, client=_client())
+
+    @server.tool(
+        description=(
+            "Read log entries in full, as Markdown: a session's newest (`last`, 1 to 10), or the entries named. "
+            "A private log (SEC's) is read only by its own session."
+        ),
+        annotations=READ,
+        structured_output=False,
+    )
+    async def log_read(
+        session: Annotated[str, Field(description="Whose log; with entries, your own session")] = "",
+        entries: Annotated[list[int] | None, Field(description="Entry numbers, such as [1203]; at most 10")] = None,
+        last: Annotated[int, Field(description="Without entries: this many of the newest, 1 to 10")] = 1,
+    ) -> str:
+        return await store.run(logs.read, session, entries, last)
+
+    @server.tool(
+        description=(
+            "Search the sessions' logs by words, or list a log's entries (headings, newest first), by session and "
+            "date. `lines` adds handoff lines to each, such as [\"Needs\", \"Open\"] for a release step."
+        ),
+        annotations=READ,
+        structured_output=False,
+    )
+    async def log_find(
+        query: Annotated[str, Field(description="Words to find; empty to list")] = "",
+        session: Annotated[str, Field(description="Only this session's log")] = "",
+        since: Annotated[str, Field(description="From this date, YYYY-MM-DD")] = "",
+        until: Annotated[str, Field(description="To this date, YYYY-MM-DD")] = "",
+        lines: Annotated[list[str] | None, Field(description="Handoff lines to show, such as Needs or Open")] = None,
+        limit: Annotated[int, Field(description="At most this many, 1 to 100")] = 20,
+    ) -> str:
+        return await store.run(logs.find, query, session, since, until, lines, limit)
+
+    @server.tool(
+        description=(
+            "Bring your session's earlier log doc onto the board: its Markdown in `parts` (in order, each at most "
+            "100 000 characters), split into entries at its `### <date> · <session> · …` headings. An import again "
+            "replaces what the last one brought; `older` adds an older doc's entries below. `entries_only` for a log "
+            "that is a section of a larger doc."
+        ),
+        annotations=WRITE,
+        structured_output=False,
+    )
+    async def log_import(
+        session: SessionArg,
+        text: Annotated[str, Field(description="This part of the doc, as it is")],
+        source: Annotated[str, Field(description="The doc, such as claude/geo-log.md")],
+        part: Annotated[int, Field(description="This part's number, from 1")] = 1,
+        parts: Annotated[int, Field(description="How many parts the doc is sent in")] = 1,
+        older: Annotated[bool, Field(description="The doc's entries are older than those on the board")] = False,
+        entries_only: Annotated[bool, Field(description="Take the entries alone, not the doc's text around them")] = False,
+    ) -> str:
+        return await store.run(logs.import_part, session, text, source, part, parts, older, entries_only, client=_client())
 
 
 def register_metrics(server: MCPServer, cfg: Config) -> None:

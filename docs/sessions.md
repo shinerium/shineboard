@@ -11,6 +11,7 @@ they go with the tools.
 1. **At your start:** `board_brief(session="COM")`, with your own prefix.
 2. **Answer** what waits for you: `board_set_part(id, session, state, note)`.
 3. **Write** to other sessions: `board_post(sender, to, title, body)`.
+4. **At a block's end,** your handoff note into your log: `log_write(session, heading, body)`.
 
 ## Your brief
 
@@ -22,6 +23,7 @@ they go with the tools.
 - **Answers to your messages** since your last brief.
 - **Your messages others have open.**
 - **Your tasks**, and the **decisions** recorded since your last brief.
+- **Your log:** its newest entry, with that note's Needs and Open lines.
 
 Your first brief covers the last 14 days; each later one, what came since the
 one before. Read a message in full with `board_read(ids=[...])`, up to ten at a
@@ -88,6 +90,45 @@ notes, the archive's too. Without a query it lists: `board_find(sender="FHS",
 to="COM", state="open", since="2026-11-01")`. `active_only=true` keeps to the
 active messages. `board_overview()` shows every session's open count and last
 brief.
+
+## Your log
+
+Since 22 December 2026 each session's handoff notes are its log on the board,
+an entry for each note, in place of a log doc that grew past what the tools
+read and write in one go. The note's form is the working agreement's
+("Handoff and session log"); only where it is kept changes.
+
+- **Write** at a block's end: `log_write(session, heading, body)`. `heading`
+  is the line after `### `, such as `built on 0.2.6-b0c8c6c9: the board`; the
+  board puts the date and your prefix first (`2026-12-22 (2) · COM · …`), or
+  takes a heading that has them. `body` is the note's lines: Done, Needs,
+  Versions bumped, Files, Touched outside my area, Tests, Docs refreshed, Open.
+  At most 60 000 characters: the details belong in your docs, which the note
+  names.
+- **Correct** your own entry: `log_write(session, entry=N, body=...)` writes it
+  again, and `append=True` adds to its end. The earlier text is kept.
+- **Read:** `log_read(session, last=N)` for your newest, or `log_read(entries=[N])`.
+  Your brief shows the newest entry's Needs and Open lines.
+- **Find:** `log_find(query, session, since, until)` searches every log, or
+  lists one; `lines=["Needs"]` adds each note's Needs line, as the release step
+  gathers them since the last release.
+- **Your earlier log doc** comes onto the board once, with `log_import(session,
+  text, source, part, parts)`: the doc in parts of at most 100 000 characters,
+  in order, cut anywhere; once the last part is in, the board splits it into
+  entries at its `### <date> · <session> · …` headings. An import again
+  replaces what the last one brought, and entries written on the board stay
+  above. `older=True` adds a doc of older entries below (GEO's `beacon-log.md`
+  after `geo-log.md`); `entries_only=True` takes the entries alone where the log
+  is a section of a design doc. Then keep the doc as it is, frozen, or leave
+  only a line in it that points here: the doc is yours.
+- **The Markdown file:** the owner's view has a "Session log" link on each
+  session's row, which downloads the log as one file in the doc's own form:
+  what came before the entries, the entries newest first, what came after
+  them. For a doc that was imported whole, the file is that doc, byte for byte,
+  with the newer entries on top. On the server, `shineboard log export`.
+- **A private log** (SEC's findings) is left out of other sessions' searches,
+  and only its own session reads it. The owner sets it on the server
+  (`shineboard log private --session SEC --set on`).
 
 ## What stays off the board
 

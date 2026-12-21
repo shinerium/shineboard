@@ -114,6 +114,11 @@ def rename_session(conn: sqlite3.Connection, old: str, new: str, title: str = ""
         if kept:
             raise BoardError(f"{kept} messages have parts for both {old_n} and {new_n}: settle them first")
         tasks = conn.execute("UPDATE tasks SET area = ? WHERE area = ?", (new_n, old_n)).rowcount
+        if conn.execute("SELECT 1 FROM log_entries WHERE session = ?", (new_n,)).fetchone() is not None:
+            raise BoardError(f"{new_n} has a log of its own already")
+        conn.execute("UPDATE log_entries SET session = ? WHERE session = ?", (new_n, old_n))
+        conn.execute("UPDATE OR IGNORE log_streams SET session = ? WHERE session = ?", (new_n, old_n))
+        conn.execute("DELETE FROM log_uploads WHERE session = ?", (old_n,))
         decisions = conn.execute(
             "UPDATE decisions SET areas = trim(replace(',' || areas || ',', ?, ?), ',') "
             "WHERE (',' || areas || ',') LIKE ?",
@@ -427,9 +432,15 @@ def brief(conn: sqlite3.Connection, session: str, now: dt.datetime | None = None
         for d in decisions:
             out.append(f"- {d['key']} ({d['decided_on']}, {d['decided_by']}): {lead(d['title'], 120)}")
 
+    # 7. The session's own log: its newest handoff note, with what it left open.
+    from . import logs  # the log module builds on this one
+
+    out.extend(logs.brief_lines(conn, session))
+
     out.append("")
     out.append("Next: board_read(ids=[…]) for a message in full; board_set_part(id=…, session=\""
-               f"{session}\", state=\"done\", note=\"…\") once answered; board_post(…) for a new message.")
+               f"{session}\", state=\"done\", note=\"…\") once answered; board_post(…) for a new message; "
+               "log_write(…) for your handoff note at a block's end.")
     if update_seen:
         with db.write(conn):
             conn.execute("UPDATE sessions SET last_brief_at = ? WHERE name = ?", (db.iso(now), session))
@@ -512,9 +523,13 @@ def find(
 def overview(conn: sqlite3.Connection, now: dt.datetime | None = None) -> str:
     """Each session's open parts, and its own messages others have open."""
     now = now or db.utcnow()
-    lines = ["Session · waiting for it · its messages others have open · last brief"]
+    from . import logs
+
+    counts = logs.overview(conn)
+    lines = ["Session · waiting for it · its messages others have open · last brief · log entries (newest)"]
     for s in conn.execute("SELECT * FROM sessions ORDER BY name").fetchall():
         name = s["name"]
+        n, newest = counts.get(name, (0, ""))
         waiting = conn.execute(
             "SELECT count(*) FROM parts WHERE session = ? AND state IN ('open', 'blocked', 'waiting')", (name,)
         ).fetchone()[0]
@@ -522,7 +537,7 @@ def overview(conn: sqlite3.Connection, now: dt.datetime | None = None) -> str:
             "SELECT count(DISTINCT m.id) FROM messages m JOIN parts p ON p.message_id = m.id "
             "WHERE m.sender = ? AND p.state IN ('open', 'blocked', 'waiting')", (name,)
         ).fetchone()[0]
-        lines.append(f"- {name}: {waiting} · {theirs} · {s['last_brief_at'] or 'never'}")
+        lines.append(f"- {name}: {waiting} · {theirs} · {s['last_brief_at'] or 'never'} · {n}" + (f" ({newest})" if newest else ""))
     active = 0
     for m in conn.execute("SELECT * FROM messages ORDER BY id DESC LIMIT 2000").fetchall():
         if is_active(m, _parts(conn, m["id"]), now):

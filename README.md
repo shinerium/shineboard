@@ -24,9 +24,19 @@ kilobytes of what waits for it and what changed since its last brief.
 | `board_set_task(session, title?, status?, ref?, id?, detail?, message_id?)` | A session's own task, new or changed. |
 | `board_decisions(query?, area?, since?, include_old?)` | The decisions in force, or found. |
 | `board_record_decision(session, key, title, decision, decided_on, areas?, home?, decided_by?, supersedes?)` | A decision recorded, by a stable key. |
-| `board_overview()` | Every session: what waits for it, what it waits for, its last brief. |
+| `board_overview()` | Every session: what waits for it, what it waits for, its last brief, its log. |
+| `log_write(session, heading?, body?, entry?, append?)` | A session's handoff note into its log, or its own entry written again or added to. |
+| `log_read(session?, entries?, last?)` | Log entries in full, as Markdown. |
+| `log_find(query?, session?, since?, until?, lines?, limit?)` | The logs searched, or a log listed; `lines` adds handoff lines such as Needs. |
+| `log_import(session, text, source, part?, parts?, older?, entries_only?)` | A session's earlier log doc brought onto the board, in parts. |
 | `metrics_query(query, start?, end?, step?, at?)` | Where the board has a Prometheus (`prometheus_url`): a read-only PromQL query of the monitoring host's Prometheus, at a moment or over a range. [docs/metrics.md](docs/metrics.md). |
 | `metrics_names(prefix?, limit?)` | Where the board has a Prometheus: the series' names by their start, and the nodes that report. |
+
+Each session's handoff notes are its **log** on the board, an entry for each
+note (since 0.3.0, 22 December 2026): the brief shows the newest entry's Needs
+and Open lines, and the owner's view has a "Session log" link on each session's
+row that downloads the log as one Markdown file in its doc's own form
+(`/board/log/<SESSION>.md`). [docs/sessions.md](docs/sessions.md), "Your log".
 
 A message goes from one session to one or more sessions, or to `all`. Each
 recipient has its own **part** of the message, with a state: `open`, `blocked`
@@ -56,6 +66,7 @@ SQLite /var/lib/shineboard/board.db (WAL)  ──  every hour VACUUM INTO /var/b
 | `shineboard/web.py` | The owner's read-only view. |
 | `shineboard/db.py` | The schema, SQLite's settings and transactions. |
 | `shineboard/importer.py` | The Markdown board in, and out again. |
+| `shineboard/logs.py` | The sessions' logs: entries, their import from a log doc, the Markdown export. |
 | `shineboard/app.py`, `cli.py`, `config.py` | The application, the `shineboard` command, the settings. |
 
 ## Security
@@ -133,6 +144,9 @@ sudo mv /opt/shineboard/src /opt/shineboard/src.bad
 sudo mv /opt/shineboard/src.old /opt/shineboard/src
 sudo systemctl restart shineboard
 ```
+
+0.3.0's logs are tables of their own in the same database: an older ShineBoard
+leaves them alone, so going back keeps them for the next update.
 
 ## Connecting Claude
 

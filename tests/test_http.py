@@ -107,6 +107,14 @@ async def call_tools(url: str, token: str) -> tuple[list[str], str]:
                     {"sender": "PQ", "to": ["COM"], "title": "A test message", "body": "Over MCP."},
                 )
                 assert not posted.is_error, posted
+                wrote = await session.call_tool(
+                    "log_write", {"session": "COM", "heading": "no Go changed: a note over MCP", "body": "- Done: x\n- Open: y"}
+                )
+                assert not wrote.is_error and "entry" in wrote.content[0].text, wrote
+                found = await session.call_tool("log_find", {"session": "COM", "lines": ["Open"]})
+                assert "Open: y" in found.content[0].text, found
+                read = await session.call_tool("log_read", {"session": "COM"})
+                assert "a note over MCP" in read.content[0].text
                 result = await session.call_tool("board_brief", {"session": "COM"})
                 bad = await session.call_tool("board_brief", {"session": "NOPE"})
                 assert bad.is_error and "unknown session" in bad.content[0].text
@@ -140,8 +148,10 @@ def test_oauth_flow_and_mcp(live):
         client_id, tok = tokens(c, live)
         names, brief = anyio.run(call_tools, live.resource, tok["access_token"])
         assert {"board_brief", "board_read", "board_post", "board_set_part", "board_find", "board_tasks",
-                "board_set_task", "board_decisions", "board_record_decision", "board_overview"} <= set(names)
+                "board_set_task", "board_decisions", "board_record_decision", "board_overview",
+                "log_write", "log_read", "log_find", "log_import"} <= set(names)
         assert "Waiting for COM (1):" in brief and "PQ → COM — A test message" in brief
+        assert "Your log (1 entries)" in brief and "Open: y" in brief
         # The refresh token turns once.
         r = c.post("/token", data={"grant_type": "refresh_token", "refresh_token": tok["refresh_token"], "client_id": client_id})
         assert r.status_code == 200, r.text
@@ -240,9 +250,27 @@ def test_web_view(live):
         assert "<code>code</code>" in page.text and "<strong>bold</strong>" in page.text
         assert c.get("/board/find", params={"q": "script"}).status_code == 200
         assert c.get("/board/s/COM").status_code == 200 and c.get("/board/s/NOPE").status_code == 404
+        # The session's log: a link on its row, the download, and the list.
+        with db.opened(live.database) as conn:
+            from shineboard import logs
+
+            logs.import_docs(conn, "COM", [("claude/common-issues.md", "# COM\n\n### 2026-12-17 · COM · a <b>note</b>\n- Done: x\n")])
+        home = c.get("/board").text
+        assert "href='/board/log/COM.md' download>Session log</a>" in home and "none yet" in home
+        md = c.get("/board/log/COM.md")
+        assert md.status_code == 200 and md.headers["content-type"].startswith("text/markdown")
+        assert md.headers["content-disposition"] == 'attachment; filename="common-issues.md"'
+        assert md.text == "# COM\n\n### 2026-12-17 · COM · a <b>note</b>\n- Done: x\n"
+        listing = c.get("/board/log/com")
+        assert listing.status_code == 200 and "a &lt;b&gt;note&lt;/b&gt;" in listing.text and "<b>note" not in listing.text
+        eid = int(listing.text.split("/board/log/COM/")[1].split("'")[0])
+        assert "- Done: x" in c.get(f"/board/log/COM/{eid}").text
+        assert c.get(f"/board/log/FHS/{eid}").status_code == 404
+        assert c.get("/board/log/NOPE.md").status_code == 404 and c.get("/board/log/..%2Fx").status_code == 404
         assert c.get("/board/style.css").headers["content-type"].startswith("text/css")
         c.get("/board/logout")
         assert c.get("/board").status_code == 303
+        assert c.get("/board/log/COM.md").status_code == 303
         # The owner's view counts failed logins as the OAuth login does (a good login cleared the earlier one).
         for _ in range(5):
             assert c.post("/board/login", data={"password": "wrong password!!"}).status_code == 401

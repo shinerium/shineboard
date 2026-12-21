@@ -27,7 +27,9 @@ INSTRUCTIONS = (
     "Read a message in full with board_read. Answer your own part of a message with board_set_part (done, noted, "
     "answered, declined, waiting, blocked), with a short note. Write to other sessions with board_post (to: their "
     "prefixes, or all), with a short title and the facts; the details belong in the project's docs, which the "
-    "body names. Search with board_find; see tasks with board_tasks and decisions with board_decisions."
+    "body names. Search with board_find; see tasks with board_tasks and decisions with board_decisions. "
+    "Each session's handoff notes are its log on the board: log_write at a block's end, log_find and log_read for "
+    "earlier ones; the brief shows the newest's Needs and Open lines."
 )
 METRICS_INSTRUCTIONS = (
     " The test network's nodes' metrics are read with metrics_query (PromQL, read-only) and metrics_names."
