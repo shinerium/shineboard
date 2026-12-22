@@ -179,7 +179,7 @@ def deliver(conn: sqlite3.Connection, session: str, text: str, client: str = "",
 
 
 def _told(conn: sqlite3.Connection, d: Delivery, who: str) -> str:
-    out = [f"#{d.number} of {_name(who)} is on the board: {d.count} files, the tree is {d.build}."]
+    out = [f"#{d.number} of {_name(who)} is on the board: {_many(d.count)}, the tree is {d.build}."]
     others: dict[str, list[str]] = {}
     for p, _, o in d.files:
         if o not in ("-", who):
@@ -216,6 +216,10 @@ def _by_path(rows, n: int) -> str:
     return "; ".join(parts) + (f"; and {len(got) - n} more files" if len(got) > n else "")
 
 
+def _many(n: int, one: str = "file", more: str = "files") -> str:
+    return f"{n} {one if n == 1 else more}"
+
+
 def _numbers(ns: list[int]) -> str:
     return ", ".join(f"#{n}" for n in ns[:20]) + (f" and {len(ns) - 20} more" if len(ns) > 20 else "")
 
@@ -237,7 +241,7 @@ def _at(at: str) -> str:
 
 
 def _line(r: sqlite3.Row) -> str:
-    return (f"#{r['number']} · {_at(r['at'])} · {_name(r['session'])} · {r['build']} · {r['files']} files · "
+    return (f"#{r['number']} · {_at(r['at'])} · {_name(r['session'])} · {r['build']} · {_many(r['files'])} · "
             f"{board.lead(r['title'], 160)}")
 
 
@@ -256,7 +260,7 @@ def log(
             top = newest(conn)
             raise TreeError(f"no delivery #{number} on the board" + (f"; the newest is #{top['number']}" if top else ""))
         by = "" if r["posted_by"] == r["session"] else f" by {r['posted_by']}"
-        return r["text"] + f"\n({r['files']} files; put on the board{by} {_at(r['posted_at'][:16] + 'Z')})"
+        return r["text"] + f"\n({_many(r['files'])}; put on the board{by} {_at(r['posted_at'][:16] + 'Z')})"
     where, args = ["1 = 1"], []
     since = since.strip().lstrip("#")
     if since:
@@ -287,7 +291,7 @@ def log(
     head = f"The tree is at #{top['number']}, {top['build']}."
     if not rows:
         return f"{head} No delivery on the board fits."
-    out = [f"{head} {total} deliveries" + (f", {int(files)} files in all" if not path else f" changed {path}")
+    out = [f"{head} {_many(total, 'delivery', 'deliveries')}" + (f", {_many(int(files))} in all" if not path else f" changed {path}")
            + (f"; the newest {len(rows)}" if total > len(rows) else "") + ":"]
     for r in rows:
         out.append("- " + _line(r))
@@ -323,7 +327,7 @@ def brief_lines(conn: sqlite3.Connection, session: str, since: str) -> list[str]
         "GROUP BY session ORDER BY n DESC, session", (since,)
     ).fetchall()
     if came:
-        out[-1] += (f" Since your last brief: {sum(r['n'] for r in came)} deliveries, {int(sum(r['f'] for r in came))} files ("
+        out[-1] += (f" Since your last brief: {_many(sum(r['n'] for r in came), 'delivery', 'deliveries')}, {_many(int(sum(r['f'] for r in came)))} ("
                     + ", ".join(f"{_name(r['session'])} {r['n']}" for r in came) + "); tree_log() lists them.")
     mine = conn.execute(
         "SELECT f.path, d.session, d.number FROM tree_files f JOIN tree_deliveries d ON d.number = f.number "

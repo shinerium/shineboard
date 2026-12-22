@@ -69,7 +69,7 @@ def test_deliver_answers_with_areas_shared_files_and_gaps(conn):
     out = tree.deliver(conn, "DAO", late, now=T0)
     assert "Not on the board yet: #3, #4." in out and "tree.py show N" in out
     out = tree.deliver(conn, "DAO", FOUND, now=T0)
-    assert out.startswith("#3 of nobody known is on the board: 1 files")
+    assert out.startswith("#3 of nobody known is on the board: 1 file, the tree")
     assert "Changed by others too in the last 7 days: bft/smartfhs/a.go (FHS #1)." in out
     assert "Not on the board yet: #4." in out
     with pytest.raises(board.BoardError, match="unknown session"):
@@ -92,13 +92,13 @@ def test_log_lists_finds_and_shows(conn):
         tree.deliver(conn, who, text, now=T0)
     out = tree.log(conn)
     assert out.startswith("The tree is at #3, 0.2.6-33333333. 4 deliveries, 21 files in all:\n- #3 · 2026-12-22 23:00 UTC · "
-                          "nobody known · 0.2.6-33333333 · 1 files · Changes found")
+                          "nobody known · 0.2.6-33333333 · 1 file · Changes found")
     assert out.index("- #2 ·") < out.index("- #1 ·") < out.index("- #0 ·")
     assert "  ! merged with others' changes: docs/README.md" in out
     out = tree.log(conn, path="docs/README.md")
     assert "2 deliveries changed docs/README.md:" in out and "  M docs/README.md" in out and "- #3" not in out
     assert "- #1 ·" in tree.log(conn, path="bft") and "- #3 ·" in tree.log(conn, path="bft/smartfhs/")
-    assert "1 deliveries changed old.go:" in tree.log(conn, path="old.go")
+    assert "1 delivery changed old.go:" in tree.log(conn, path="old.go")
     assert "No delivery on the board fits." in tree.log(conn, path="bft/smart")
     assert "No delivery on the board fits." in tree.log(conn, path="a%")
     out = tree.log(conn, since="#1")

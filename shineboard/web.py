@@ -403,7 +403,7 @@ class Web:
             + "".join(f"<p class='state-open'>{esc(x)}</p>" for x in r["notes"].split("\n") if x)
             + f"<p class='muted'>{esc(tree._at(r['at']))} · {esc(r['before'])} → {esc(r['build'])}"
             + (f" · on a copy of #{r['taken']}" if r["taken"] is not None else "")
-            + f" · {r['files']} files</p>"
+            + f" · {tree._many(r['files'])}</p>"
             + (f"<table><tr><th>File</th><th></th><th>Area</th></tr>{items}</table>" if files else "")
         )
         return self._frame(f"Delivery #{n}", body)

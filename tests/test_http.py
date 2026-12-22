@@ -130,7 +130,7 @@ async def call_tools(url: str, token: str) -> tuple[list[str], str]:
                     "#0 COM 2026-12-22T20:19Z - > 0.2.6-a37d71bb\nThe beginning\n\n"
                     "#1 FHS 2026-12-22T21:00Z 0.2.6-a37d71bb > 0.2.6-11111111 taken #0\ndelivery 117\n"
                     "docs/ COM: M README.md\n")})
-                assert not put.is_error and "#1 of FHS is on the board: 1 files" in put.content[0].text, put
+                assert not put.is_error and "#1 of FHS is on the board: 1 file," in put.content[0].text, put
                 who = await session.call_tool("tree_log", {"path": "docs/README.md"})
                 assert "- #1 · 2026-12-22 21:00 UTC · FHS" in who.content[0].text
                 bad = await session.call_tool("tree_deliver", {"session": "COM", "text": "nothing"})
