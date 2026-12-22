@@ -43,7 +43,7 @@ button.secondary { background: transparent; color: var(--accent); }
 a.button { display: inline-block; padding: 2px 10px; border: 1px solid var(--accent); border-radius: 6px; text-decoration: none; font-size: .9rem; }
 table { width: 100%; border-collapse: collapse; } td, th { text-align: left; vertical-align: top; padding: 6px 8px; border-bottom: 1px solid var(--line); }
 th { color: var(--muted); font-weight: 600; font-size: .85rem; }
-.muted { color: var(--muted); } .error { color: var(--open); }
+.muted { color: var(--muted); } .error { color: var(--open); } .nowrap { white-space: nowrap; }
 .state-open, .state-blocked, .state-waiting { color: var(--open); font-weight: 600; }
 .state-in-force { color: var(--amber); font-weight: 600; }
 .state-done, .state-noted, .state-answered, .state-no-answer { color: var(--closed); }
@@ -317,6 +317,14 @@ class Web:
         filename, text = await self._run(releases.export)
         return self._markdown(filename, text, "releases.md")
 
+    @staticmethod
+    def _local(at: str, zone) -> str:
+        return dt.datetime.fromisoformat(at.replace("Z", "+00:00")).astimezone(zone).strftime("%Y-%m-%d %H:%M")
+
+    @staticmethod
+    def _note(note: str) -> str:
+        return "state-open" if note.startswith("not tested") else "muted"
+
     async def tree(self, request: Request) -> Response:
         """/board/tree: what is in the shared shine folder now, and every delivery to it.
         `path` shows those that changed a file, a folder or a file name; `before` goes back."""
@@ -345,18 +353,18 @@ class Web:
                     "SELECT DISTINCT owner FROM tree_files WHERE number = ? AND owner NOT IN ('-', ?) ORDER BY owner",
                     (r["number"], r["session"]))]
             week = (db.utcnow() - dt.timedelta(days=tree.LATELY)).strftime("%Y-%m-%dT%H:%MZ")
-            return top, rows, areas, tree.shared(conn, week), tree._missing(conn)
+            return top, rows, areas, tree.shared(conn, week), tree._missing(conn), board.zone(conn)
 
         found = await self._run(fn)
         if found is None:
             return self._frame("Tree", "<h1>The tree</h1><p class='muted'>No deliveries on the board yet.</p>")
-        top, rows, areas, shared, gone = found
+        top, rows, areas, shared, gone, zone = found
         items = "".join(
-            f"<tr><td><a href='/board/tree/{r['number']}'>#{r['number']}</a><br><span class='muted'>{esc(tree._at(r['at']))}</span></td>"
+            f"<tr><td><a href='/board/tree/{r['number']}'>#{r['number']}</a><br><span class='muted nowrap'>{esc(self._local(r['at'], zone))}</span></td>"
             f"<td>{esc(tree._name(r['session']))}</td><td>{esc(r['title'])}"
-            + "".join(f"<br><span class='state-open'>{esc(n)}</span>" for n in r["notes"].split("\n") if n)
+            + "".join(f"<br><span class='{self._note(n)}'>{esc(n)}</span>" for n in r["notes"].split("\n") if n)
             + f"</td><td>{r['files']}</td><td>{esc(', '.join(areas[r['number']])) or '–'}</td>"
-            f"<td class='muted'>{esc(r['build'])}</td></tr>"
+            f"<td class='muted nowrap'>{esc(r['build'])}</td></tr>"
             for r in rows[:100]
         )
         many = "".join(
@@ -365,7 +373,8 @@ class Web:
         )
         body = (
             f"<h1>The tree</h1><p>Now at <a href='/board/tree/{top['number']}'>#{top['number']}</a>, build "
-            f"<strong>{esc(top['build'])}</strong>: {esc(tree._name(top['session']))}, {esc(tree._at(top['at']))}.</p>"
+            f"<strong>{esc(top['build'])}</strong>: {esc(tree._name(top['session']))}, {esc(self._local(top['at'], zone))}. "
+            f"<span class='muted'>Times: {esc(zone.key)}.</span></p>"
             "<form method='get' action='/board/tree'><input type='search' name='path' placeholder='A file or a folder' "
             f"value='{esc(path)}'><button type='submit'>Who changed it</button></form>"
             + (f"<p class='state-open'>Not on the board: {esc(tree._numbers(gone))}</p>" if gone else "")
@@ -387,9 +396,9 @@ class Web:
         def fn(conn):
             r = conn.execute("SELECT * FROM tree_deliveries WHERE number = ?", (n,)).fetchone()
             files = conn.execute("SELECT * FROM tree_files WHERE number = ? ORDER BY path", (n,)).fetchall()
-            return r, files
+            return r, files, board.zone(conn)
 
-        r, files = await self._run(fn)
+        r, files, zone = await self._run(fn)
         if r is None:
             return self._frame("Not found", "<h1>No such delivery</h1>", 404)
         items = "".join(
@@ -400,8 +409,8 @@ class Web:
         )
         body = (
             f"<h1>#{n} · {esc(tree._name(r['session']))}</h1><p>{esc(r['title'])}</p>"
-            + "".join(f"<p class='state-open'>{esc(x)}</p>" for x in r["notes"].split("\n") if x)
-            + f"<p class='muted'>{esc(tree._at(r['at']))} · {esc(r['before'])} → {esc(r['build'])}"
+            + "".join(f"<p class='{self._note(x)}'>{esc(x)}</p>" for x in r["notes"].split("\n") if x)
+            + f"<p class='muted'>{esc(self._local(r['at'], zone))} ({esc(zone.key)}) · {esc(r['before'])} → {esc(r['build'])}"
             + (f" · on a copy of #{r['taken']}" if r["taken"] is not None else "")
             + f" · {tree._many(r['files'])}</p>"
             + (f"<table><tr><th>File</th><th></th><th>Area</th></tr>{items}</table>" if files else "")

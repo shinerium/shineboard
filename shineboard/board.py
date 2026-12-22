@@ -52,14 +52,18 @@ def known_sessions(conn: sqlite3.Connection) -> list[str]:
     return [r["name"] for r in conn.execute("SELECT name FROM sessions ORDER BY name")]
 
 
-def board_day(conn: sqlite3.Connection, now: dt.datetime) -> str:
-    """The date of a moment on the board's calendar: the zone the settings name
-    (day_zone, kept in the database's meta), UTC when none is set."""
-    name = db.get_meta(conn, "day_zone") or "UTC"
+def zone(conn: sqlite3.Connection) -> ZoneInfo:
+    """The board's time zone: the one the settings name (day_zone, kept in the
+    database's meta), UTC when none is set or it is unknown."""
     try:
-        return now.astimezone(ZoneInfo(name)).date().isoformat()
+        return ZoneInfo(db.get_meta(conn, "day_zone") or "UTC")
     except (KeyError, ValueError, OSError):
-        return now.astimezone(dt.UTC).date().isoformat()
+        return ZoneInfo("UTC")
+
+
+def board_day(conn: sqlite3.Connection, now: dt.datetime) -> str:
+    """The date of a moment on the board's calendar."""
+    return now.astimezone(zone(conn)).date().isoformat()
 
 
 def session_name(conn: sqlite3.Connection, name: str, allow_all: bool = False) -> str:

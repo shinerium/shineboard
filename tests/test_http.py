@@ -316,6 +316,11 @@ def test_web_view(live):
         assert page.status_code == 200 and "<a href='/board/tree'>Tree</a>" in page.text
         assert "a &lt;i&gt;title&lt;/i&gt; 3" in page.text and "<i>title" not in page.text and "<b>note" not in page.text
         assert "Not on the board: #2" in page.text
+        assert "2026-12-22 20:19</span>" in page.text and "Times: UTC." in page.text
+        with db.opened(live.database) as conn, db.write(conn):
+            db.set_meta(conn, "day_zone", "Asia/Bangkok")
+        assert "2026-12-23 03:19</span>" in c.get("/board/tree").text
+        assert "(Asia/Bangkok)" in c.get("/board/tree/1").text
         assert "Changed by several sessions" in page.text and "P2P #3, FHS #1" in page.text
         one = c.get("/board/tree/3")
         assert one.status_code == 200 and "core/x&amp;y 3.go" in one.text and "on a copy of #0" in one.text
