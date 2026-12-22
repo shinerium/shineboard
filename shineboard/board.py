@@ -377,18 +377,26 @@ def brief(conn: sqlite3.Connection, session: str, now: dt.datetime | None = None
         else:
             out.append(f"- #{m['id']} {m['sender']} — {lead(m['title'], 90)}{mark}")
 
-    # 2. Notices to all since the last brief, and those in force.
-    notices = conn.execute(
-        "SELECT m.*, p.state AS allstate, p.note AS allnote FROM parts p JOIN messages m ON m.id = p.message_id "
-        "WHERE p.session = 'all' AND m.sender != ? AND (m.posted_at > ? OR p.state = 'in-force') ORDER BY m.id DESC LIMIT 11",
-        (session, since_s),
-    ).fetchall()
-    if notices:
-        out.append("")
-        out.append(f"To all, new since your last brief or in force ({'10+' if len(notices) > 10 else len(notices)}):")
-        for m in notices[:10]:
-            force = f" [in force {m['allnote']}]" if m["allstate"] == "in-force" else ""
-            out.append(f"- #{m['id']} {m['day']} {m['sender']} — {lead(m['title'], 110)}{force}")
+    # 2. Notices to all: those since the last brief, then the older ones in
+    # force. Each has room of its own, so that neither hides the other. And
+    # this session's own in force: only it closes them when their event has
+    # passed, and until then they stand in every other session's brief.
+    for title, whose, cond, args in (
+        ("To all, new since your last brief", "!=", "m.posted_at > ?", (since_s,)),
+        ("To all, in force", "!=", "m.posted_at <= ? AND p.state = 'in-force'", (since_s,)),
+        ("Your notices in force; set part='all' to done when what they wait for has passed", "=", "p.state = 'in-force'", ()),
+    ):
+        notices = conn.execute(
+            "SELECT m.*, p.state AS allstate, p.note AS allnote FROM parts p JOIN messages m ON m.id = p.message_id "
+            f"WHERE p.session = 'all' AND m.sender {whose} ? AND {cond} ORDER BY m.id DESC LIMIT 11",
+            (session, *args),
+        ).fetchall()
+        if notices:
+            out.append("")
+            out.append(f"{title} ({'10+' if len(notices) > 10 else len(notices)}):")
+            for m in notices[:10]:
+                force = f" [in force {m['allnote']}]" if m["allstate"] == "in-force" else ""
+                out.append(f"- #{m['id']} {m['day']} {m['sender']} — {lead(m['title'], 110)}{force}")
 
     # 3. Answers to this session's messages since its last brief.
     answers = conn.execute(

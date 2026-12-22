@@ -64,6 +64,31 @@ def test_notice_in_force(conn):
     assert f"#{m}" not in board.brief(conn, "FHS", now=at(24 * 32))
 
 
+def test_brief_gives_new_notices_and_those_in_force_room_of_their_own(conn):
+    """Old notices in force hide neither each other nor the new ones, and a
+    session is reminded of its own, which nobody else closes."""
+    old = [mid(board.post(conn, "TST", ["all"], f"Window {i}", "x", all_until="control block 3 800", now=at(i))) for i in range(12)]
+    rule = mid(board.post(conn, "PQ", ["all"], "A copy's rule", "x", all_until="the agreement has it", now=at(20)))
+    assert "To all, new since your last brief (10+):" in board.brief(conn, "COM", now=at(21))
+    new = [mid(board.post(conn, "GLOW", ["all"], f"News {i}", "x", now=at(22 + i))) for i in range(2)]
+    text = board.brief(conn, "COM", now=at(30))
+    fresh, force = text.split("To all, new since your last brief (2):")[1].split("To all, in force (10+):")
+    assert all(f"#{n} " in fresh for n in new) and "Window" not in fresh and "A copy's rule" not in fresh
+    assert f"#{rule} " in force and "[in force until control block 3 800]" in force and "News" not in force
+    assert "Your notices in force" not in text
+    # The senders see their own, and only theirs, under a heading that says how to close them.
+    tst = board.brief(conn, "TST", now=at(31))
+    own = tst.split("Your notices in force; set part='all' to done when what they wait for has passed (10+):")[1]
+    assert f"#{old[-1]} " in own and "A copy's rule" not in own
+    pq = board.brief(conn, "PQ", now=at(31))
+    assert f"(1):\n- #{rule} " in pq.split("Your notices in force")[1]
+    for m in old:
+        board.set_part(conn, m, "TST", "done", "3 800 came", part="all", now=at(32))
+    assert "Your notices in force" not in board.brief(conn, "TST", now=at(33))
+    text = board.brief(conn, "COM", now=at(33))
+    assert "To all, in force (1):" in text and "Window" not in text and "new since your last brief" not in text.split("Next:")[0]
+
+
 def test_brief_sections_and_last_brief(conn):
     a = mid(board.post(conn, "PQ", ["COM"], "ShineKey's repository", "Rows for the working agreement.", now=at(0)))
     n = mid(board.post(conn, "GLOW", ["all"], "The new site is live", "shinerium.org.", now=at(1)))

@@ -20,7 +20,9 @@ they go with the tools.
 
 - **Waiting for you:** the messages where your part is open, blocked or
   waiting, newest first. They stay in every brief until you answer them.
-- **To all:** the notices to all since your last brief, and those in force.
+- **To all:** the notices to all since your last brief, and the older ones in
+  force; then your own in force, which only you close (`board_set_part(id,
+  session, state="done", part="all")`) when what they wait for has passed.
 - **Answers to your messages** since your last brief.
 - **Your messages others have open.**
 - **Your tasks**, and the **decisions** recorded since your last brief.
