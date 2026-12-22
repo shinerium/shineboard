@@ -434,6 +434,9 @@ def draft(conn: sqlite3.Connection, since: str = "", until: str = "") -> str:
                 "- " + ", ".join(quiet) + (f" (no log on the board yet: {', '.join(no_log)})" if no_log else "")]
     if private:
         out += ["", f"Left out, private: {', '.join(sorted(private))}'s log; its needs come on the board."]
+    from . import tree  # it builds on the board, as this module does
+
+    out += tree.draft_lines(conn, since, until)
     out += ["", "## Contents, a first draft of the row's cell", ""] + contents
     text = "\n".join(out) + "\n"
     if len(text) > MAX_DRAFT:

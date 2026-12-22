@@ -9,6 +9,7 @@ Server-rendered HTML with one stylesheet: no scripts, nothing from elsewhere.
 
 from __future__ import annotations
 
+import datetime as dt
 import html
 import re
 from collections.abc import Callable
@@ -19,7 +20,7 @@ import anyio
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from . import auth, board, db, logs, releases
+from . import auth, board, db, logs, releases, tree
 from .config import Config
 
 STYLE = """
@@ -94,7 +95,8 @@ class Web:
     def _frame(self, title: str, body: str, status: int = 200) -> Response:
         nav = (
             "<nav><a href='/board'><strong>ShineBoard</strong></a><a href='/board/tasks'>Tasks</a>"
-            "<a href='/board/decisions'>Decisions</a><a href='/board/releases'>Releases</a><a href='/board/logout'>Log out</a>"
+            "<a href='/board/decisions'>Decisions</a><a href='/board/releases'>Releases</a><a href='/board/tree'>Tree</a>"
+            "<a href='/board/logout'>Log out</a>"
             "<form method='get' action='/board/find'><input type='search' name='q' placeholder='Search'>"
             "<button type='submit'>Find</button></form></nav>"
         )
@@ -115,6 +117,8 @@ class Web:
             ("/board/log/{name}/{entry:int}", ["GET"], self.log_entry),
             ("/board/releases", ["GET"], self.releases),
             ("/board/releases.md", ["GET"], self.releases_md),
+            ("/board/tree", ["GET"], self.tree),
+            ("/board/tree/{number:int}", ["GET"], self.tree_delivery),
         ]
 
     async def style(self, request: Request) -> Response:
@@ -312,6 +316,97 @@ class Web:
             return self._need_login(request)
         filename, text = await self._run(releases.export)
         return self._markdown(filename, text, "releases.md")
+
+    async def tree(self, request: Request) -> Response:
+        """/board/tree: what is in the shared shine folder now, and every delivery to it.
+        `path` shows those that changed a file, a folder or a file name; `before` goes back."""
+        if not await self._authed(request):
+            return self._need_login(request)
+        path = request.query_params.get("path", "").strip()
+        before = request.query_params.get("before", "")
+
+        def fn(conn):
+            top = tree.newest(conn)
+            if top is None:
+                return None
+            where, args = ["1 = 1"], []
+            if before.isdigit():
+                where.append("number < ?")
+                args.append(int(before))
+            if path:
+                test, extra = tree._path_test(path)
+                where.append(f"EXISTS (SELECT 1 FROM tree_files f WHERE f.number = d.number AND {test})")
+                args += extra
+            rows = conn.execute(f"SELECT * FROM tree_deliveries d WHERE {' AND '.join(where)} ORDER BY number DESC LIMIT 101",
+                                args).fetchall()
+            areas = {}
+            for r in rows:
+                areas[r["number"]] = [o["owner"] for o in conn.execute(
+                    "SELECT DISTINCT owner FROM tree_files WHERE number = ? AND owner NOT IN ('-', ?) ORDER BY owner",
+                    (r["number"], r["session"]))]
+            week = (db.utcnow() - dt.timedelta(days=tree.LATELY)).strftime("%Y-%m-%dT%H:%MZ")
+            return top, rows, areas, tree.shared(conn, week), tree._missing(conn)
+
+        found = await self._run(fn)
+        if found is None:
+            return self._frame("Tree", "<h1>The tree</h1><p class='muted'>No deliveries on the board yet.</p>")
+        top, rows, areas, shared, gone = found
+        items = "".join(
+            f"<tr><td><a href='/board/tree/{r['number']}'>#{r['number']}</a><br><span class='muted'>{esc(tree._at(r['at']))}</span></td>"
+            f"<td>{esc(tree._name(r['session']))}</td><td>{esc(r['title'])}"
+            + "".join(f"<br><span class='state-open'>{esc(n)}</span>" for n in r["notes"].split("\n") if n)
+            + f"</td><td>{r['files']}</td><td>{esc(', '.join(areas[r['number']])) or '–'}</td>"
+            f"<td class='muted'>{esc(r['build'])}</td></tr>"
+            for r in rows[:100]
+        )
+        many = "".join(
+            f"<tr><td><a href='/board/tree?path={quote(p)}'>{esc(p)}</a></td><td>{esc(', '.join(who))}</td></tr>"
+            for p, who in shared[:30]
+        )
+        body = (
+            f"<h1>The tree</h1><p>Now at <a href='/board/tree/{top['number']}'>#{top['number']}</a>, build "
+            f"<strong>{esc(top['build'])}</strong>: {esc(tree._name(top['session']))}, {esc(tree._at(top['at']))}.</p>"
+            "<form method='get' action='/board/tree'><input type='search' name='path' placeholder='A file or a folder' "
+            f"value='{esc(path)}'><button type='submit'>Who changed it</button></form>"
+            + (f"<p class='state-open'>Not on the board: {esc(tree._numbers(gone))}</p>" if gone else "")
+            + (f"<h2>Changed by several sessions in the last {tree.LATELY} days</h2><table><tr><th>File</th>"
+               f"<th>Deliveries</th></tr>{many}</table>" if many and not path and not before else "")
+            + f"<h2>Deliveries{' that changed ' + esc(path) if path else ''}</h2>"
+            + (f"<table><tr><th>No.</th><th>Session</th><th>What</th><th>Files</th><th>Others' areas</th><th>Build</th></tr>"
+               f"{items}</table>" if rows else "<p class='muted'>None.</p>")
+            + (f"<p><a href='/board/tree?before={rows[99]['number']}{'&path=' + quote(path) if path else ''}'>Older</a></p>"
+               if len(rows) > 100 else "")
+        )
+        return self._frame("Tree", body)
+
+    async def tree_delivery(self, request: Request) -> Response:
+        if not await self._authed(request):
+            return self._need_login(request)
+        n = request.path_params["number"]
+
+        def fn(conn):
+            r = conn.execute("SELECT * FROM tree_deliveries WHERE number = ?", (n,)).fetchone()
+            files = conn.execute("SELECT * FROM tree_files WHERE number = ? ORDER BY path", (n,)).fetchall()
+            return r, files
+
+        r, files = await self._run(fn)
+        if r is None:
+            return self._frame("Not found", "<h1>No such delivery</h1>", 404)
+        items = "".join(
+            f"<tr><td><a href='/board/tree?path={quote(f['path'])}'>{esc(f['path'])}</a></td>"
+            f"<td>{esc(tree.KINDS[f['kind']])}</td>"
+            f"<td class='{'muted' if f['owner'] in ('-', r['session']) else 'state-open'}'>{esc(f['owner'])}</td></tr>"
+            for f in files
+        )
+        body = (
+            f"<h1>#{n} · {esc(tree._name(r['session']))}</h1><p>{esc(r['title'])}</p>"
+            + "".join(f"<p class='state-open'>{esc(x)}</p>" for x in r["notes"].split("\n") if x)
+            + f"<p class='muted'>{esc(tree._at(r['at']))} · {esc(r['before'])} → {esc(r['build'])}"
+            + (f" · on a copy of #{r['taken']}" if r["taken"] is not None else "")
+            + f" · {r['files']} files</p>"
+            + (f"<table><tr><th>File</th><th></th><th>Area</th></tr>{items}</table>" if files else "")
+        )
+        return self._frame(f"Delivery #{n}", body)
 
     async def log(self, request: Request) -> Response:
         """/board/log/NAME.md downloads the log as one Markdown file; /board/log/NAME lists its entries."""

@@ -15,7 +15,7 @@ import re
 import secrets
 import sys
 
-from . import __version__, auth, board, db, importer, logs, releases
+from . import __version__, auth, board, db, importer, logs, releases, tree
 from .config import load
 
 
@@ -291,6 +291,28 @@ def cmd_release(cfg, args) -> int:
         return 1
 
 
+def cmd_tree(cfg, args) -> int:
+    """The shared tree's deliveries: put texts of scripts/tree.py on the board, or list them."""
+    conn = _conn(cfg)
+    try:
+        if args.action == "post":
+            if not args.file:
+                print("shineboard tree post FILE --session COM (- for standard input)", file=sys.stderr)
+                return 1
+            if args.file == "-":
+                text = sys.stdin.buffer.read().decode("utf-8")
+            else:
+                with open(args.file, encoding="utf-8") as f:
+                    text = f.read()
+            print(tree.deliver(conn, args.session, text, client="cli"))
+            return 0
+        print(tree.log(conn, args.since, args.session, args.path, args.number, args.limit))
+        return 0
+    except (board.BoardError, OSError) as e:
+        print(e, file=sys.stderr)
+        return 1
+
+
 BACKUP_RE = re.compile(r"^board-(\d{8})-(\d{4})\.db$")
 
 
@@ -330,7 +352,8 @@ def cmd_check(cfg, args) -> int:
     ok = conn.execute("PRAGMA integrity_check").fetchone()[0]
     version = db.get_meta(conn, "schema_version")
     counts = {t: conn.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-              for t in ("messages", "parts", "tasks", "decisions", "log_entries", "releases", "oauth_clients")}
+              for t in ("messages", "parts", "tasks", "decisions", "log_entries", "releases", "tree_deliveries",
+                        "oauth_clients")}
     print(f"integrity {ok}; schema {version}; " + ", ".join(f"{k} {v}" for k, v in counts.items()))
     print("password set" if db.get_meta(conn, "password_hash") else "NO PASSWORD: run shineboard set-password")
     return 0 if ok == "ok" else 1
@@ -404,6 +427,14 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--since", default="", help="draft: from this day (default: the last release's)")
     sp.add_argument("--until", default="", help="draft: to this day")
     sp.add_argument("--row", default="", help="list: one release's row in full, such as 0.3.0")
+    sp = sub.add_parser("tree", help="the shared tree's deliveries: post a text of scripts/tree.py, or list them")
+    sp.add_argument("action", choices=["post", "log"])
+    sp.add_argument("file", nargs="?", default="", help="post: the text (- for standard input)")
+    sp.add_argument("--session", default="", help="post: who puts it here; log: only this session's")
+    sp.add_argument("--since", default="", help="log: after this delivery, or from this day")
+    sp.add_argument("--path", default="", help="log: those that changed this file or folder")
+    sp.add_argument("--number", type=int, help="log: one delivery in full")
+    sp.add_argument("--limit", type=int, default=20)
     args = p.parse_args(argv)
     cfg = load(args.config)
     if args.database:
@@ -411,7 +442,7 @@ def main(argv: list[str] | None = None) -> int:
     handlers = {
         "serve": cmd_serve, "init": cmd_init, "set-password": cmd_set_password, "token": cmd_token,
         "clients": cmd_clients, "sessions": cmd_sessions, "import": cmd_import, "export": cmd_export,
-        "backup": cmd_backup, "check": cmd_check, "log": cmd_log, "release": cmd_release,
+        "backup": cmd_backup, "check": cmd_check, "log": cmd_log, "release": cmd_release, "tree": cmd_tree,
     }
     return handlers[args.command](cfg, args)
 

@@ -20,7 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import board, db, logs, metrics, releases
+from . import board, db, logs, metrics, releases, tree
 from .config import Config
 
 SessionArg = Annotated[str, Field(description="Your session's prefix, such as COM or FHS")]
@@ -272,6 +272,42 @@ def register(server: MCPServer, store: Store) -> None:
         until: Annotated[str, Field(description="To this day; empty for today")] = "",
     ) -> str:
         return await store.run(releases.draft, since, until)
+
+    @server.tool(
+        description=(
+            "Put a delivery to the shared shine folder on the board: the text that `scripts/tree.py apply` or `record` "
+            "printed there, as it is (several deliveries in one text are fine; a long text from its file, "
+            "`.shine-tree/NNNN.txt`). The answer names the areas it touches, whose sessions see it in their briefs, "
+            "files that others changed lately too, and deliveries that are not on the board yet: any session may put "
+            "those here."
+        ),
+        annotations=WRITE,
+        structured_output=False,
+    )
+    async def tree_deliver(
+        session: SessionArg,
+        text: Annotated[str, Field(description="The delivery's text, from its `#25 DAO 2026-…` line on")],
+    ) -> str:
+        return await store.run(tree.deliver, session, text, client=_client())
+
+    @server.tool(
+        description=(
+            "The shared tree's deliveries, newest first: who changed what, when, and the build ID it made. `path` gives "
+            "those that changed a file, a folder or a file name anywhere; `since` a delivery's number or a day; "
+            "`number` one delivery with all its files. The files' contents and history are in the folder: "
+            "scripts/tree.py."
+        ),
+        annotations=READ,
+        structured_output=False,
+    )
+    async def tree_log(
+        since: Annotated[str, Field(description="After this delivery (18), or from this day (YYYY-MM-DD)")] = "",
+        session: Annotated[str, Field(description="Only this session's deliveries")] = "",
+        path: Annotated[str, Field(description="Such as docs/README.md, core/vm or evm.go")] = "",
+        number: Annotated[int | None, Field(description="One delivery, in full")] = None,
+        limit: Annotated[int, Field(description="At most this many, 1 to 100")] = 20,
+    ) -> str:
+        return await store.run(tree.log, since, session, path, number, limit)
 
     @server.tool(
         description=(

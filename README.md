@@ -32,6 +32,8 @@ kilobytes of what waits for it and what changed since its last brief.
 | `release_read(version?)` | The release history, newest first, or one release's row in full. |
 | `release_write(session, version, date?, kind?, contents?, needs?, sha256?, append?, rename?)` | COM's release step: a release's row, new on top or cells changed; the old row is kept. |
 | `release_draft(since?, until?)` | The sessions' handoff notes since the last release, gathered for the release step: the Needs and the part they point to, the versions bumped, the touches, who wrote no note, a first draft of the row. |
+| `tree_deliver(session, text)` | A delivery to the shared `shine` folder, as its `scripts/tree.py` printed it: who, when, the build IDs, the files with their owners. |
+| `tree_log(since?, session?, path?, number?, limit?)` | The deliveries, newest first: who changed a file or a folder, and when. |
 | `metrics_query(query, start?, end?, step?, at?)` | Where the board has a Prometheus (`prometheus_url`): a read-only PromQL query of the monitoring host's Prometheus, at a moment or over a range. [docs/metrics.md](docs/metrics.md). |
 | `metrics_names(prefix?, limit?)` | Where the board has a Prometheus: the series' names by their start, and the nodes that report. |
 
@@ -47,6 +49,12 @@ The **release history** is on the board since 0.4.0 (COM's
 as its line, so that `/board/releases.md` gives the doc back with the rows
 written since. COM writes it at the release step, and `release_draft` gathers
 the notes since the last release.
+
+The **shared tree's deliveries** are on the board since 0.5.0. The sessions
+build the node in one folder, whose history is kept in the folder itself by its
+`scripts/tree.py`; the board keeps each delivery's text and tells every
+session, in its brief, what others changed in its area. The owner's view has a
+Tree page. [docs/sessions.md](docs/sessions.md), "The tree".
 
 A message goes from one session to one or more sessions, or to `all`. Each
 recipient has its own **part** of the message, with a state: `open`, `blocked`
@@ -77,6 +85,7 @@ SQLite /var/lib/shineboard/board.db (WAL)  ──  every hour VACUUM INTO /var/b
 | `shineboard/db.py` | The schema, SQLite's settings and transactions. |
 | `shineboard/importer.py` | The Markdown board in, and out again. |
 | `shineboard/logs.py` | The sessions' logs: entries, their import from a log doc, the Markdown export, the handoff form's check. |
+| `shineboard/tree.py` | The shared tree's deliveries: reading `scripts/tree.py`'s texts, who changed what, the brief's lines. |
 | `shineboard/releases.py` | The release history: its rows, their import from releases.md, the export, and the release step's draft. |
 | `shineboard/app.py`, `cli.py`, `config.py` | The application, the `shineboard` command, the settings. |
 
@@ -156,9 +165,9 @@ sudo mv /opt/shineboard/src.old /opt/shineboard/src
 sudo systemctl restart shineboard
 ```
 
-0.3.0's logs and 0.4.0's releases are tables of their own in the same
-database: an older ShineBoard leaves them alone, so going back keeps them for
-the next update.
+0.3.0's logs, 0.4.0's releases and 0.5.0's deliveries are tables of their own
+in the same database: an older ShineBoard leaves them alone, so going back keeps
+them for the next update.
 
 ## Connecting Claude
 
@@ -224,6 +233,7 @@ old Markdown table (`--all` for every message).
 | `shineboard backup` | A backup now (the timer makes one every hour). |
 | `shineboard log import --session NAME FILE…` / `export --session NAME \| --all --dir DIR [--skip-private]` / `private` / `list` | The sessions' logs: a log doc in, a log out as Markdown. |
 | `shineboard release import FILE --source claude/releases.md` / `export [--out]` / `draft [--since] [--until]` / `list [--row V]` | The release history in and out, and the release step's draft. |
+| `shineboard tree post FILE --session NAME` / `log [--since] [--session] [--path] [--number]` | The shared tree's deliveries: a text of `scripts/tree.py` in, or the list. |
 | `shineboard --database COPY …` | Any of these on another database, such as a backup's copy. |
 
 The logs: `journalctl -u shineboard` and `/var/log/caddy/shineboard.log`. The

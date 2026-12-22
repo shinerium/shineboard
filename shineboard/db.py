@@ -173,6 +173,33 @@ CREATE TABLE IF NOT EXISTS release_history (
     replaced_by TEXT NOT NULL DEFAULT ''
 );
 
+-- The shared tree's deliveries (shineboard/tree.py): the texts that the shine
+-- folder's scripts/tree.py prints, one row each, and their files. The number is
+-- the delivery's in the folder's own Git history.
+CREATE TABLE IF NOT EXISTS tree_deliveries (
+    number     INTEGER PRIMARY KEY,
+    session    TEXT NOT NULL,              -- a session, USER, or ? (nobody recorded it)
+    at         TEXT NOT NULL,              -- when it went into the tree, to the minute
+    before     TEXT NOT NULL,              -- the build ID before and after
+    build      TEXT NOT NULL,
+    taken      INTEGER,                    -- the delivery its session's copy was of
+    title      TEXT NOT NULL,
+    notes      TEXT NOT NULL DEFAULT '',   -- one a line
+    files      INTEGER NOT NULL,
+    text       TEXT NOT NULL,
+    posted_by  TEXT NOT NULL,
+    posted_at  TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tree_deliveries_posted ON tree_deliveries(posted_at);
+CREATE TABLE IF NOT EXISTS tree_files (
+    number  INTEGER NOT NULL REFERENCES tree_deliveries(number) ON DELETE CASCADE,
+    path    TEXT NOT NULL,
+    kind    TEXT NOT NULL,                 -- M changed, A new, D removed
+    owner   TEXT NOT NULL,                 -- whose area, - for none
+    PRIMARY KEY (number, path)
+);
+CREATE INDEX IF NOT EXISTS tree_files_path ON tree_files(path);
+
 CREATE TABLE IF NOT EXISTS audit (
     id     INTEGER PRIMARY KEY,
     at     TEXT NOT NULL,

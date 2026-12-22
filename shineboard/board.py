@@ -119,6 +119,8 @@ def rename_session(conn: sqlite3.Connection, old: str, new: str, title: str = ""
         conn.execute("UPDATE log_entries SET session = ? WHERE session = ?", (new_n, old_n))
         conn.execute("UPDATE OR IGNORE log_streams SET session = ? WHERE session = ?", (new_n, old_n))
         conn.execute("DELETE FROM log_uploads WHERE session = ?", (old_n,))
+        conn.execute("UPDATE tree_deliveries SET session = ? WHERE session = ?", (new_n, old_n))
+        conn.execute("UPDATE tree_files SET owner = ? WHERE owner = ?", (new_n, old_n))
         decisions = conn.execute(
             "UPDATE decisions SET areas = trim(replace(',' || areas || ',', ?, ?), ',') "
             "WHERE (',' || areas || ',') LIKE ?",
@@ -441,6 +443,11 @@ def brief(conn: sqlite3.Connection, session: str, now: dt.datetime | None = None
     line = releases.brief_line(conn)
     if line:
         out.append(line)
+
+    # 8. The shared tree: what came since the last brief, and what others changed in this area.
+    from . import tree  # and so does the tree module
+
+    out.extend(tree.brief_lines(conn, session, since_s))
 
     out.append("")
     out.append("Next: board_read(ids=[…]) for a message in full; board_set_part(id=…, session=\""

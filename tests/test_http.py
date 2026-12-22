@@ -126,6 +126,15 @@ async def call_tools(url: str, token: str) -> tuple[list[str], str]:
                 assert "- 0.3.0 · planned" in listed_rel.content[0].text
                 drafted = await session.call_tool("release_draft", {"since": "2026-01-01"})
                 assert "The release step's draft" in drafted.content[0].text
+                put = await session.call_tool("tree_deliver", {"session": "COM", "text": (
+                    "#0 COM 2026-12-22T20:19Z - > 0.2.6-a37d71bb\nThe beginning\n\n"
+                    "#1 FHS 2026-12-22T21:00Z 0.2.6-a37d71bb > 0.2.6-11111111 taken #0\ndelivery 117\n"
+                    "docs/ COM: M README.md\n")})
+                assert not put.is_error and "#1 of FHS is on the board: 1 files" in put.content[0].text, put
+                who = await session.call_tool("tree_log", {"path": "docs/README.md"})
+                assert "- #1 · 2026-12-22 21:00 UTC · FHS" in who.content[0].text
+                bad = await session.call_tool("tree_deliver", {"session": "COM", "text": "nothing"})
+                assert bad.is_error and "no delivery in the text" in bad.content[0].text
                 result = await session.call_tool("board_brief", {"session": "COM"})
                 bad = await session.call_tool("board_brief", {"session": "NOPE"})
                 assert bad.is_error and "unknown session" in bad.content[0].text
@@ -161,7 +170,7 @@ def test_oauth_flow_and_mcp(live):
         assert {"board_brief", "board_read", "board_post", "board_set_part", "board_find", "board_tasks",
                 "board_set_task", "board_decisions", "board_record_decision", "board_overview",
                 "log_write", "log_read", "log_find", "log_import", "release_read", "release_write",
-                "release_draft"} <= set(names)
+                "release_draft", "tree_deliver", "tree_log"} <= set(names)
         assert "Waiting for COM (1):" in brief and "PQ → COM — A test message" in brief
         assert "Your log (1 entries)" in brief and "Open: y" in brief
         # The refresh token turns once.
@@ -293,10 +302,33 @@ def test_web_view(live):
         assert rel.status_code == 200 and rel.headers["content-disposition"] == 'attachment; filename="releases.md"'
         assert rel.text == "# Releases\n\n| Version | Date | Kind |\n| --- | --- | --- |\n| 0.3.0 | planned | a <i>x</i> |\n"
         assert rel.headers["content-security-policy"] == "default-src 'none'; sandbox"
+        # The tree: its page, one delivery, who changed a file.
+        assert "No deliveries on the board yet." in c.get("/board/tree").text
+        with db.opened(live.database) as conn:
+            from shineboard import tree
+
+            tree.deliver(conn, "COM", "#0 COM 2026-12-22T20:19Z - > 0.2.6-a37d71bb\nThe beginning\n")
+            for n, who in ((1, "FHS"), (3, "P2P")):
+                at = db.iso(db.utcnow())[:16] + "Z"
+                tree.deliver(conn, who, f"#{n} {who} {at} a > 0.2.6-0000000{n} taken #0\na <i>title</i> {n}\n! a <b>note</b>\n"
+                                        f"docs/ COM: M README.md\ncore/ -: A \"x&y {n}.go\"\n")
+        page = c.get("/board/tree")
+        assert page.status_code == 200 and "<a href='/board/tree'>Tree</a>" in page.text
+        assert "a &lt;i&gt;title&lt;/i&gt; 3" in page.text and "<i>title" not in page.text and "<b>note" not in page.text
+        assert "Not on the board: #2" in page.text
+        assert "Changed by several sessions" in page.text and "P2P #3, FHS #1" in page.text
+        one = c.get("/board/tree/3")
+        assert one.status_code == 200 and "core/x&amp;y 3.go" in one.text and "on a copy of #0" in one.text
+        who = c.get("/board/tree", params={"path": "core/x&y 1.go"})
+        assert "/board/tree/1'" in who.text and "/board/tree/3'>#3</a><br>" not in who.text
+        assert "None." in c.get("/board/tree", params={"path": "no/such"}).text
+        assert "/board/tree/1'>#1" in c.get("/board/tree", params={"before": "3"}).text
+        assert c.get("/board/tree/9").status_code == 404
         c.get("/board/logout")
         assert c.get("/board").status_code == 303
         assert c.get("/board/log/COM.md").status_code == 303
         assert c.get("/board/releases.md").status_code == 303 and c.get("/board/releases").status_code == 303
+        assert c.get("/board/tree").status_code == 303 and c.get("/board/tree/1").status_code == 303
         # The owner's view counts failed logins as the OAuth login does (a good login cleared the earlier one).
         for _ in range(5):
             assert c.post("/board/login", data={"password": "wrong password!!"}).status_code == 401
