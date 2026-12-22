@@ -14,7 +14,7 @@ Markdown export gives the log as the doc was: its opening, the entries newest
 first, and what followed them, byte for byte for what an import brought.
 
 Nothing is deleted: an entry that is written again keeps its earlier text in
-log_history. A private log (SEC's findings) is left out of others' searches.
+log_history. A log set private is left out of others' searches.
 """
 
 from __future__ import annotations

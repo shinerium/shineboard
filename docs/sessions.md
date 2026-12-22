@@ -133,9 +133,11 @@ read and write in one go. The note's form is the working agreement's
   what came before the entries, the entries newest first, what came after
   them. For a doc that was imported whole, the file is that doc, byte for byte,
   with the newer entries on top. On the server, `shineboard log export`.
-- **A private log** (SEC's findings) is left out of other sessions' searches,
-  and only its own session reads it. The owner sets it on the server
-  (`shineboard log private --session SEC --set on`).
+- **A private log** is left out of other sessions' searches, and only its own
+  session reads it. The owner sets it on the server (`shineboard log private
+  --session NAME --set on`). None is private today: SEC's log on the board is
+  its public one, open to every session since 23 December 2026, and SEC's
+  findings stay in a private log that is not on the board.
 - **The form's check:** `log_write`'s answer names the lines of the form that
   the note lacks (since 0.4.0). Add them with `append=True`, or write the entry
   again; a missing Needs line is a missing release decision.

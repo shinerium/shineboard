@@ -130,7 +130,10 @@ def register(server: MCPServer, store: Store) -> None:
         return await store.run(board.find, query, sender, to, state, since, until, active_only, limit)
 
     @server.tool(
-        description="List tasks (work items): a session's, or all; open ones unless you ask for others.",
+        description=(
+            "List tasks (work items): a session's, or all; open ones unless you ask for others. The list gives the "
+            "first words of a task's detail; `ids` gives the tasks named in full, closed ones too."
+        ),
         annotations=READ,
         structured_output=False,
     )
@@ -138,8 +141,9 @@ def register(server: MCPServer, store: Store) -> None:
         session: Annotated[str, Field(description="Only this session's tasks; empty for all")] = "",
         status: Annotated[str, Field(description="open, in-progress, blocked, done or dropped")] = "",
         include_closed: Annotated[bool, Field(description="Also done and dropped tasks")] = False,
+        ids: Annotated[list[int] | None, Field(description="Task numbers to read in full, such as [76, 115]; at most 10")] = None,
     ) -> str:
-        return await store.run(board.tasks, session, status, include_closed)
+        return await store.run(board.tasks, session, status, include_closed, ids)
 
     @server.tool(
         description="Create a task of your session, or update one of yours by its id or ref (only the fields you give change).",
@@ -311,7 +315,7 @@ def register(server: MCPServer, store: Store) -> None:
     @server.tool(
         description=(
             "Read log entries in full, as Markdown: a session's newest (`last`, 1 to 10), or the entries named. "
-            "A private log (SEC's) is read only by its own session."
+            "A log that the owner has set private is read only by its own session."
         ),
         annotations=READ,
         structured_output=False,

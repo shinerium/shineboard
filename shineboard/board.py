@@ -566,7 +566,28 @@ def overview(conn: sqlite3.Connection, now: dt.datetime | None = None) -> str:
 # --- tasks -------------------------------------------------------------------
 
 
-def tasks(conn: sqlite3.Connection, session: str = "", status: str = "", include_closed: bool = False) -> str:
+def tasks(
+    conn: sqlite3.Connection,
+    session: str = "",
+    status: str = "",
+    include_closed: bool = False,
+    ids: list[int] | None = None,
+) -> str:
+    """The tasks as a list with the first words of each one's detail; the
+    tasks named by `ids` in full, whoever's and whatever their state."""
+    if ids:
+        if len(ids) > 10:
+            raise BoardError("read at most 10 tasks at a time")
+        out = []
+        for tid in dict.fromkeys(ids):
+            t = conn.execute("SELECT * FROM tasks WHERE id = ?", (tid,)).fetchone()
+            if t is None:
+                out.append(f"- task {tid}: there is none")
+                continue
+            out.append(_task_line(t) + f" · since {t['created_at'][:10]}, changed {t['updated_at'][:10]}")
+            if t["detail"]:
+                out += [f"  {line}".rstrip() for line in t["detail"].splitlines()]
+        return "\n".join(out)
     where, args = [], []
     if session:
         where.append("area = ?")
@@ -584,12 +605,16 @@ def tasks(conn: sqlite3.Connection, session: str = "", status: str = "", include
         return "No tasks."
     out = []
     for t in rows:
-        ref = f"{t['ref']} " if t["ref"] else ""
-        msg = f" (from #{t['message_id']})" if t["message_id"] else ""
-        out.append(f"- task {t['id']} {t['area']} {ref}[{t['status']}] {t['title']}{msg}")
+        out.append(_task_line(t))
         if t["detail"]:
             out.append(f"  {lead(t['detail'], 200)}")
     return "\n".join(out)
+
+
+def _task_line(t: sqlite3.Row) -> str:
+    ref = f"{t['ref']} " if t["ref"] else ""
+    msg = f" (from #{t['message_id']})" if t["message_id"] else ""
+    return f"- task {t['id']} {t['area']} {ref}[{t['status']}] {t['title']}{msg}"
 
 
 def set_task(

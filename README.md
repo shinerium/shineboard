@@ -20,7 +20,7 @@ kilobytes of what waits for it and what changed since its last brief.
 | `board_post(sender, to, title, body, reply_to?, all_until?)` | A new message to sessions, or to `all`. |
 | `board_set_part(id, session, state, note?, part?)` | A session's answer: its own part of a message (done, noted, answered, declined, waiting, blocked, ...). |
 | `board_find(query?, sender?, to?, state?, since?, until?, active_only?, limit?)` | Full-text search, or a listing by sender, recipient, state and dates. |
-| `board_tasks(session?, status?, include_closed?)` | The sessions' tasks. |
+| `board_tasks(session?, status?, include_closed?, ids?)` | The sessions' tasks; `ids` gives the tasks named in full (0.6.1). |
 | `board_set_task(session, title?, status?, ref?, id?, detail?, message_id?)` | A session's own task, new or changed. |
 | `board_decisions(query?, area?, since?, include_old?)` | The decisions in force, or found. |
 | `board_record_decision(session, key, title, decision, decided_on, areas?, home?, decided_by?, supersedes?)` | A decision recorded, by a stable key. |

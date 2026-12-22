@@ -128,6 +128,27 @@ def test_tasks(conn):
         board.set_task(conn, "FHS")
 
 
+def test_tasks_in_full(conn):
+    """The list has the first words of a task's detail; `ids` gives it whole,
+    in the order asked, closed tasks and other sessions' too."""
+    long = "What is left: " + "word " * 80 + "the end\n\nA second paragraph."
+    first = int(board.set_task(conn, "COM", "The long one", ref="COM-8", detail=long).split()[1])
+    other = int(board.set_task(conn, "FHS", "Another session's", detail="short", status="done").split()[1])
+    bare = int(board.set_task(conn, "COM", "Without a detail").split()[1])
+    assert "the end" not in board.tasks(conn, "COM")
+    full = board.tasks(conn, ids=[other, first, first, bare, 999])
+    lines = full.splitlines()
+    assert lines[0].startswith(f"- task {other} FHS [done] Another session's · since 20") and lines[1] == "  short"
+    assert lines[2].startswith(f"- task {first} COM COM-8 [open] The long one · since 20")
+    assert lines[3].endswith("word the end") and lines[4] == "" and lines[5] == "  A second paragraph."
+    assert lines[6].startswith(f"- task {bare} COM [open] Without a detail") and lines[7] == "- task 999: there is none"
+    assert len(lines) == 8
+    # The other filters stand aside, and a list has its bound.
+    assert board.tasks(conn, "COM", "blocked", ids=[other]).startswith(f"- task {other} FHS [done]")
+    with pytest.raises(board.BoardError, match="at most 10"):
+        board.tasks(conn, ids=list(range(1, 12)))
+
+
 def test_decisions(conn):
     board.record_decision(conn, "COM", "shinekey-licence", "ShineKey under Apache-2.0", "ShineKey's own code; the core stays LGPL.", "2026-11-15", ["PQ", "APPS"], "license/LicensingApproach.md section 1")
     board.record_decision(conn, "COM", "shinekey-licence-2", "ShineKey under Apache-2.0, in its repository", "As before, in `shinekey`.", "2026-11-16", ["PQ"], supersedes="shinekey-licence")
