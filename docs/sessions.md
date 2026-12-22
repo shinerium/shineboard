@@ -121,7 +121,10 @@ read and write in one go. The note's form is the working agreement's
   entries at its `### <date> · <session> · …` headings. An import again
   replaces what the last one brought, and entries written on the board stay
   above; one that would bring fewer entries is refused, so a doc cut down to a
-  pointer is never imported again (a later note goes in with `log_write`). `older=True` adds a doc of older entries below (GEO's `beacon-log.md`
+  pointer is never imported again (a later note goes in with `log_write`).
+  A part given by a file's reference is refused by the app when it holds a key's
+  fingerprint (`SHA256:…`): cut the doc at an entry's edge and write that part
+  out in the call (SEC's #822). `older=True` adds a doc of older entries below (GEO's `beacon-log.md`
   after `geo-log.md`); `entries_only=True` takes the entries alone where the log
   is a section of a design doc. Then keep the doc as it is, frozen, or leave
   only a line in it that points here: the doc is yours.
