@@ -275,9 +275,9 @@ def register(server: MCPServer, store: Store) -> None:
 
     @server.tool(
         description=(
-            "Put a delivery to the shared shine folder on the board: the text that `scripts/tree.py apply` or `record` "
-            "printed there, as it is (several deliveries in one text are fine; a long text from its file, "
-            "`.shine-tree/NNNN.txt`). The answer names the areas it touches, whose sessions see it in their briefs, "
+            "Put a delivery to the shared tree on the board: the text that `scripts/tree.py push` printed, as it is "
+            "(several deliveries in one text are fine; a long text from the file that it names). The answer names the "
+            "areas it touches, whose sessions see it in their briefs, "
             "files that others changed lately too, and deliveries that are not on the board yet: any session may put "
             "those here."
         ),
@@ -294,8 +294,7 @@ def register(server: MCPServer, store: Store) -> None:
         description=(
             "The shared tree's deliveries, newest first: who changed what, when, and the build ID it made. `path` gives "
             "those that changed a file, a folder or a file name anywhere; `since` a delivery's number or a day; "
-            "`number` one delivery with all its files. The files' contents and history are in the folder: "
-            "scripts/tree.py."
+            "`number` one delivery with all its files. The contents and their history are on GitHub: git log, git show."
         ),
         annotations=READ,
         structured_output=False,

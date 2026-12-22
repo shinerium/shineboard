@@ -57,6 +57,9 @@ class Config:
     # http://127.0.0.1:19090. Empty: the board has no metrics tools.
     prometheus_url: str = ""
     prometheus_timeout_seconds: float = 15.0
+    # The shared tree's repository, such as https://github.com/OWNER/NAME: the
+    # Tree page links its deliveries to their commits there. Empty: no links.
+    tree_url: str = ""
 
     @property
     def base(self) -> str:
@@ -96,6 +99,10 @@ def load(path: str | None = None) -> Config:
         prom = urlparse(cfg.prometheus_url)
         if prom.scheme not in ("http", "https") or not prom.netloc or prom.query or prom.fragment:
             raise ValueError(f"{path}: prometheus_url must be an http(s) address, such as http://127.0.0.1:19090")
+    if cfg.tree_url:
+        repo = urlparse(cfg.tree_url)
+        if repo.scheme != "https" or not repo.netloc or repo.query or repo.fragment:
+            raise ValueError(f"{path}: tree_url must be a repository's https address, such as https://github.com/OWNER/NAME")
     if not 0 < cfg.prometheus_timeout_seconds <= 120:
         raise ValueError(f"{path}: prometheus_timeout_seconds must be between 0 and 120")
     try:

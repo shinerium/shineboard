@@ -11,7 +11,7 @@ they go with the tools.
 1. **At your start:** `board_brief(session="COM")`, with your own prefix.
 2. **Answer** what waits for you: `board_set_part(id, session, state, note)`.
 3. **Write** to other sessions: `board_post(sender, to, title, body)`.
-4. **After a delivery to the shine folder,** its text on the board: `tree_deliver(session, text)`.
+4. **After a delivery to the tree,** its text on the board: `tree_deliver(session, text)`.
 5. **At a block's end,** your handoff note into your log: `log_write(session, heading, body)`.
 
 ## Your brief
@@ -163,27 +163,31 @@ release step). Your brief names the last release and the planned one.
 
 ## The tree
 
-The `shine` folder on the user's computer has a history of its own since
-23 December 2026: every delivery to it is a numbered commit (`#25`), made or
-recorded by `scripts/tree.py` in the folder, whose first lines say how it is
-used. The board keeps each delivery's text, so that everybody sees who changed
-what.
+The node's tree is the branch `main` of the private repository
+`shinerium/shine-dev` since 23 December 2026. Every delivery to it is one
+numbered commit (`#25`), made by the tree's `scripts/tree.py push` from a
+session's clone; its first lines say how it is used, and the working agreement
+("Taking the tree and delivering") what the rules are. The board keeps each
+delivery's text, so that everybody sees who changed what.
 
 - **After a delivery:** `tree_deliver(session, text)` with the text that
-  `scripts/tree.py apply` or `record` printed, as it is (a long one from its
-  file, `.shine-tree/NNNN.txt`). The answer names the areas it touches, files
-  that others changed in the last seven days, and deliveries that are not on
-  the board yet; any session may put those here (`tree.py show N` prints them).
+  `tree.py push` printed, as it is; a long one from the file that it names, as
+  the text's whole value `sha256:<sum>:<path>`. The answer names the areas it
+  touches, files that others changed in the last seven days, and deliveries that
+  are not on the board yet; any session may put those here (`tree.py show N`
+  prints them).
 - **In your brief:** where the tree is, what came since your last brief, and the
   files of your area that others changed, with the delivery's number. A touch of
   another's file needs no message of its own any more, unless you ask something.
 - **Who changed it:** `tree_log(path="docs/README.md")`; a folder (`core/vm`) or
   a bare file name works too. `tree_log(since="18")` lists what came after
   delivery 18, and `tree_log(number=25)` gives one with all its files.
-- **The contents** are in the folder's history, not here: in a workspace's
-  clone, `git show`, `git log -- PATH` and `git blame` read it.
-- The owner's view has a Tree page: the deliveries, files that several sessions
-  changed within a week, and a search by file.
+- **The contents** are on GitHub, not here: in a clone, `git show`,
+  `git log -- PATH` and `git blame` read them.
+- **The computer's folder** `shine` follows `main` when the computer answers:
+  the push names the file and the command (`tree.py sync`).
+- The owner's view has a Tree page: the deliveries with links to their commits,
+  files that several sessions changed within a week, and a search by file.
 
 ## What stays off the board
 

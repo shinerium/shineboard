@@ -327,6 +327,14 @@ def test_web_view(live):
         who = c.get("/board/tree", params={"path": "core/x&y 1.go"})
         assert "/board/tree/1'" in who.text and "/board/tree/3'>#3</a><br>" not in who.text
         assert "None." in c.get("/board/tree", params={"path": "no/such"}).text
+        # Links to the commits, where the settings name the repository and the text its commit.
+        with db.opened(live.database) as conn:
+            tree.deliver(conn, "DAO", f"#4 DAO {at} a > b taken #3 commit 1a2b3c4d5e6f\nwith its commit\nx/ -: M y.go\n")
+        assert "github.com" not in c.get("/board/tree").text + c.get("/board/tree/4").text
+        live.tree_url = "https://github.com/o/n/"
+        assert "<a href='https://github.com/o/n/' rel='noreferrer'>On GitHub</a>" in c.get("/board/tree").text
+        assert "<a href='https://github.com/o/n/commit/1a2b3c4d5e6f' rel='noreferrer'>" in c.get("/board/tree/4").text
+        assert "/commit/" not in c.get("/board/tree/3").text
         assert "/board/tree/1'>#1" in c.get("/board/tree", params={"before": "3"}).text
         assert c.get("/board/tree/9").status_code == 404
         c.get("/board/logout")

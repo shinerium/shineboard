@@ -200,7 +200,10 @@ def test_config_checks(tmp_path):
     path.write_text('prometheus_url = "http://127.0.0.1:19090"\nprometheus_timeout_seconds = 0\n')
     with pytest.raises(ValueError, match="prometheus_timeout_seconds"):
         config.load(str(path))
-    path.write_text('prometheus_url = "http://127.0.0.1:19090"\n')
+    path.write_text('tree_url = "git@github.com:o/n"\n')
+    with pytest.raises(ValueError, match="tree_url must be a repository's https address"):
+        config.load(str(path))
+    path.write_text('prometheus_url = "http://127.0.0.1:19090"\ntree_url = "https://github.com/o/n"\n')
     assert config.load(str(path)).prometheus_url == "http://127.0.0.1:19090"
 
 

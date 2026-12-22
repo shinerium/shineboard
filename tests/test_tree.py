@@ -35,6 +35,16 @@ def test_parse_reads_what_the_script_prints():
     assert tree.parse(BEGIN)[0].taken is None and tree.parse(BEGIN)[0].files == []
 
 
+def test_a_first_line_may_name_the_commit():
+    text = FHS.replace("taken #0\n", "taken #0 commit 1a2b3c4d5e6f\n")
+    d = tree.parse(text)[0]
+    assert (d.number, d.build, d.taken, d.text) == (1, "0.2.6-11111111", 0, text)
+    assert tree.commit_of(text) == "1a2b3c4d5e6f" and tree.commit_of(FHS) == "" and tree.commit_of("x") == ""
+    assert tree.commit_of(BEGIN.replace("a37d71bb\n", "a37d71bb commit 9579defa57df\n")) == "9579defa57df"
+    with pytest.raises(tree.TreeError, match="no delivery in the text"):
+        tree.parse(text.replace("1a2b3c4d5e6f", "1a2b3c4d5e6f'x"))
+
+
 def test_parse_refuses_what_it_cannot_read():
     for text, words in (
         ("nothing here", "no delivery in the text"),

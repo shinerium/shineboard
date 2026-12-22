@@ -31,8 +31,9 @@ INSTRUCTIONS = (
     "Each session's handoff notes are its log on the board: log_write at a block's end, log_find and log_read for "
     "earlier ones; the brief shows the newest's Needs and Open lines. The release history is on the board too: "
     "release_read; COM's release step writes it with release_write and gathers the notes with release_draft. "
-    "Every delivery to the shared shine folder is made or recorded there with scripts/tree.py, and its text put here "
-    "with tree_deliver; tree_log tells who changed what, and the brief what others changed in your area."
+    "Every delivery to the shared tree (main of the private repository shinerium/shine-dev) is made with its "
+    "scripts/tree.py push, and its text put here with tree_deliver; tree_log tells who changed what, and the brief "
+    "what others changed in your area."
 )
 METRICS_INSTRUCTIONS = (
     " The test network's nodes' metrics are read with metrics_query (PromQL, read-only) and metrics_names."

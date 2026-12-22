@@ -326,7 +326,7 @@ class Web:
         return "state-open" if note.startswith("not tested") else "muted"
 
     async def tree(self, request: Request) -> Response:
-        """/board/tree: what is in the shared shine folder now, and every delivery to it.
+        """/board/tree: what the shared tree is now, and every delivery to it.
         `path` shows those that changed a file, a folder or a file name; `before` goes back."""
         if not await self._authed(request):
             return self._need_login(request)
@@ -374,7 +374,8 @@ class Web:
         body = (
             f"<h1>The tree</h1><p>Now at <a href='/board/tree/{top['number']}'>#{top['number']}</a>, build "
             f"<strong>{esc(top['build'])}</strong>: {esc(tree._name(top['session']))}, {esc(self._local(top['at'], zone))}. "
-            f"<span class='muted'>Times: {esc(zone.key)}.</span></p>"
+            + (f"<a href='{esc(self.cfg.tree_url)}' rel='noreferrer'>On GitHub</a>. " if self.cfg.tree_url else "")
+            + f"<span class='muted'>Times: {esc(zone.key)}.</span></p>"
             "<form method='get' action='/board/tree'><input type='search' name='path' placeholder='A file or a folder' "
             f"value='{esc(path)}'><button type='submit'>Who changed it</button></form>"
             + (f"<p class='state-open'>Not on the board: {esc(tree._numbers(gone))}</p>" if gone else "")
@@ -401,6 +402,7 @@ class Web:
         r, files, zone = await self._run(fn)
         if r is None:
             return self._frame("Not found", "<h1>No such delivery</h1>", 404)
+        commit = tree.commit_of(r["text"])
         items = "".join(
             f"<tr><td><a href='/board/tree?path={quote(f['path'])}'>{esc(f['path'])}</a></td>"
             f"<td>{esc(tree.KINDS[f['kind']])}</td>"
@@ -413,6 +415,8 @@ class Web:
             + f"<p class='muted'>{esc(self._local(r['at'], zone))} ({esc(zone.key)}) · {esc(r['before'])} → {esc(r['build'])}"
             + (f" · on a copy of #{r['taken']}" if r["taken"] is not None else "")
             + f" · {tree._many(r['files'])}</p>"
+            + (f"<p><a href='{esc(self.cfg.tree_url.rstrip('/'))}/commit/{commit}' rel='noreferrer'>The changes, on GitHub</a></p>"
+               if self.cfg.tree_url and commit else "")
             + (f"<table><tr><th>File</th><th></th><th>Area</th></tr>{items}</table>" if files else "")
         )
         return self._frame(f"Delivery #{n}", body)

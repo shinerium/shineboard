@@ -153,7 +153,8 @@ def _index(conn: sqlite3.Connection, eid: int, session: str, heading: str, body:
 
 
 def _line_rx(name: str) -> re.Pattern:
-    return re.compile(r"^- (?:\*\*)?" + re.escape(name) + r"(?:\*\*)?:(?:\*\*)?\s*(.*)$", re.IGNORECASE)
+    # Also with a word in parentheses before the colon: `- Done (on the user's word of today):`.
+    return re.compile(r"^- (?:\*\*)?" + re.escape(name) + r"(?:\*\*)?(?:\s*\([^)]*\))?:(?:\*\*)?\s*(.*)$", re.IGNORECASE)
 
 
 def missing_lines(body: str) -> list[str]:
@@ -225,6 +226,9 @@ def write(
                 raise LogError(f"no log entry {entry}")
             if row["session"] != session:
                 raise LogError(f"entry {entry} is {row['session']}'s: a session writes its own log")
+            if heading and not DATE_RE.match(heading):  # as in a new entry: the date and the session stay the entry's own
+                lead, mark, _ = row["heading"].partition(SESSION_IN_HEADING.format(session) + " ")
+                heading = lead + mark + _bare(heading, session) if mark else heading
             if append:
                 if not body:
                     raise LogError("give the text to append in body")
@@ -280,11 +284,14 @@ def _full_heading(conn: sqlite3.Connection, session: str, heading: str, now: dt.
     day = board.board_day(conn, now)
     same = conn.execute("SELECT count(*) FROM log_entries WHERE session = ? AND day = ?", (session, day)).fetchone()[0]
     mark = f" ({same + 1})" if same else ""
-    rest = heading
+    return f"{day}{mark} · {session} · {_bare(heading, session)}"
+
+
+def _bare(heading: str, session: str) -> str:
+    """A heading without the session before it."""
     for lead_in in (f"· {session} · ", f"{session} · "):
-        if rest.startswith(lead_in):
-            rest = rest[len(lead_in):]
-    return f"{day}{mark} · {session} · {rest}"
+        heading = heading.removeprefix(lead_in)
+    return heading
 
 
 # --- importing a log doc -----------------------------------------------------------

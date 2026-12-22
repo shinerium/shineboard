@@ -32,7 +32,7 @@ kilobytes of what waits for it and what changed since its last brief.
 | `release_read(version?)` | The release history, newest first, or one release's row in full. |
 | `release_write(session, version, date?, kind?, contents?, needs?, sha256?, append?, rename?)` | COM's release step: a release's row, new on top or cells changed; the old row is kept. |
 | `release_draft(since?, until?)` | The sessions' handoff notes since the last release, gathered for the release step: the Needs and the part they point to, the versions bumped, the touches, who wrote no note, a first draft of the row. |
-| `tree_deliver(session, text)` | A delivery to the shared `shine` folder, as its `scripts/tree.py` printed it: who, when, the build IDs, the files with their owners. |
+| `tree_deliver(session, text)` | A delivery to the shared tree, as its `scripts/tree.py` printed it: who, when, the build IDs, the files with their owners. |
 | `tree_log(since?, session?, path?, number?, limit?)` | The deliveries, newest first: who changed a file or a folder, and when. |
 | `metrics_query(query, start?, end?, step?, at?)` | Where the board has a Prometheus (`prometheus_url`): a read-only PromQL query of the monitoring host's Prometheus, at a moment or over a range. [docs/metrics.md](docs/metrics.md). |
 | `metrics_names(prefix?, limit?)` | Where the board has a Prometheus: the series' names by their start, and the nodes that report. |
@@ -51,10 +51,11 @@ written since. COM writes it at the release step, and `release_draft` gathers
 the notes since the last release.
 
 The **shared tree's deliveries** are on the board since 0.5.0. The sessions
-build the node in one folder, whose history is kept in the folder itself by its
-`scripts/tree.py`; the board keeps each delivery's text and tells every
-session, in its brief, what others changed in its area. The owner's view has a
-Tree page. [docs/sessions.md](docs/sessions.md), "The tree".
+build the node on one tree, a private repository whose `scripts/tree.py` makes
+each delivery one numbered commit; the board keeps the deliveries' texts and
+tells every session, in its brief, what others changed in its area. The owner's
+view has a Tree page, whose deliveries link to their commits where `tree_url`
+names the repository (0.6.0). [docs/sessions.md](docs/sessions.md), "The tree".
 
 A message goes from one session to one or more sessions, or to `all`. Each
 recipient has its own **part** of the message, with a state: `open`, `blocked`

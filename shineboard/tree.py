@@ -4,13 +4,13 @@
 
 """The shared tree's deliveries on the board.
 
-The sessions build the node in one folder, the `shine` folder on the user's
-computer. scripts/tree.py there makes and records every delivery to it, as a
-numbered commit of the folder's own Git history, and prints the delivery's text:
-who, when, from which build to which, a title, and the files by folder with
-their owners. The board keeps these texts, so that a session's brief says what
-others changed in its area, and anybody sees who changed a file last. The
-history itself, with the files' contents, stays in the folder."""
+The sessions build the node on one tree, the branch main of a private repository
+on GitHub (until 23 December 2026 the `shine` folder on the user's computer,
+which follows it now). The tree's scripts/tree.py makes every delivery to it, one
+numbered commit, and prints the delivery's text: who, when, from which build to
+which, a title, and the files by folder with their owners. The board keeps these
+texts, so that a session's brief says what others changed in its area, and
+anybody sees who changed a file last. The files' contents stay on GitHub."""
 
 from __future__ import annotations
 
@@ -29,7 +29,8 @@ MAX_TITLE = 400
 LATELY = 7  # days within which two sessions' changes of one file are told
 
 HEAD_RE = re.compile(
-    r"^#(\d{1,6}) (\?|[A-Za-z][A-Za-z0-9]{1,9}) (\d{4}-\d\d-\d\dT\d\d:\d\dZ) (\S+) > (\S+)(?: taken #(\d{1,6}))?$"
+    r"^#(\d{1,6}) (\?|[A-Za-z][A-Za-z0-9]{1,9}) (\d{4}-\d\d-\d\dT\d\d:\d\dZ) (\S+) > (\S+)(?: taken #(\d{1,6}))?"
+    r"(?: commit ([0-9a-f]{7,40}))?$"
 )
 GROUP_RE = re.compile(r'^("(?:[^"\\]|\\.)*"|\S+) ([A-Z][A-Z0-9]{1,9}|-): (.+)$')
 TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|[^\s;"]+|;')
@@ -173,8 +174,8 @@ def deliver(conn: sqlite3.Connection, session: str, text: str, client: str = "",
             said.append(_told(conn, d, who))
         gone = _missing(conn)
     if gone:
-        said.append(f"Not on the board yet: {_numbers(gone)}. In the shine folder `python3 scripts/tree.py show N` prints "
-                    "a delivery's text; any session may put it here.")
+        said.append(f"Not on the board yet: {_numbers(gone)}. `python3 scripts/tree.py show N` prints a delivery's text; "
+                    "any session may put it here.")
     return "\n".join(said)
 
 
@@ -234,6 +235,12 @@ def _missing(conn: sqlite3.Connection) -> list[int]:
 
 def newest(conn: sqlite3.Connection) -> sqlite3.Row | None:
     return conn.execute("SELECT * FROM tree_deliveries ORDER BY number DESC LIMIT 1").fetchone()
+
+
+def commit_of(text: str) -> str:
+    """The commit that a delivery's first line names, if it does."""
+    m = HEAD_RE.match(text.split("\n", 1)[0])
+    return (m.group(7) or "") if m else ""
 
 
 def _at(at: str) -> str:

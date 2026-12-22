@@ -49,3 +49,7 @@ sessions = ["FHS", "P2P", "SVM", "PQ", "BH", "GEO", "DAO", "BX", "TST", "GLOW", 
 # it the board has no metrics tools.
 # prometheus_url = "http://127.0.0.1:19090"
 # prometheus_timeout_seconds = 15
+
+# The shared tree's repository: the Tree page links its deliveries to their
+# commits there. Without it the page has no links.
+# tree_url = "https://github.com/OWNER/NAME"

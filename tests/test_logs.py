@@ -115,6 +115,12 @@ def test_write_numbers_and_checks(conn):
     logs.write(conn, "COM", "", "- Done: x again\n- Open: y", entry=entry_id(out2), now=T0)
     assert "- Tests: 30 pass" in logs.read(conn, entries=[first])
     assert conn.execute("SELECT count(*) FROM log_history").fetchone()[0] == 2
+    # The heading alone again, without the date: the entry keeps its own (GEO's #799).
+    logs.write(conn, "COM", "COM · no Go changed: the board, and more", "", entry=entry_id(out2), now=T0 + dt.timedelta(days=3))
+    assert conn.execute("SELECT heading, day FROM log_entries WHERE id = ?", (entry_id(out2),)).fetchone()[:] == (
+        "2026-12-22 (2) · COM · no Go changed: the board, and more", "2026-12-22")
+    with pytest.raises(logs.LogError, match="heading reads"):
+        logs.write(conn, "COM", "2026-12-22 · FHS · another's", "", entry=first, now=T0)
     text = logs.export(conn, "COM")[1]
     assert text.startswith("# COM's log") and text.index("(3) · COM") < text.index("(2) · COM") < text.index("2026-12-22 · COM")
 
@@ -186,3 +192,6 @@ def test_handoff_line_forms():
     assert logs.handoff_line(body, "Needs") == "nothing."
     assert logs.handoff_line(body, "Open") == "P2P-26c after FHS-187; SEC's review."
     assert logs.handoff_line("\n- Open: x\n", "Needs") == ""
+    words = "\n- Done (on the user's word of 22 December, 17:39 Bangkok): a\n- **Needs** (for 0.3.0): b\n- Open and shut: c\n"
+    assert (logs.handoff_line(words, "Done"), logs.handoff_line(words, "Needs"), logs.handoff_line(words, "Open")) == ("a", "b", "")
+    assert "Done" not in logs.missing_lines(words) and "Open" in logs.missing_lines(words)
