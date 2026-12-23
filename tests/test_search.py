@@ -91,14 +91,25 @@ def test_kinds_dates_and_room(full):
     many = search.everywhere(full, "relayer")
     assert "8 of 31 messages" in many and "1 decision," in many, "the messages leave the others their room"
     assert "20 of 31 messages" in search.everywhere(full, "relayer", ["message"])
+    assert "This has some of the words. By relevance: 1 decision, 4 of 30 messages," in search.everywhere(full, "relayer wallet")
     assert "1 of 31 messages" in search.everywhere(full, "relayer", limit=1)
 
 
 def test_words_that_nothing_has_whole(full):
-    way, groups = search.look(full, "relayer wallet", ROOM)
-    assert way == "all" and [(g.kind, g.total) for g in groups] == [("message", 1)]
+    first, more = search.look(full, "relayer wallet", ROOM)
+    assert first.word == "" and [(g.kind, g.total) for g in first.groups] == [("message", 1)]
+    # One hit is little: what has some of the words comes after it, without the one that is there already.
+    assert more.word == search.AFTER and {g.kind: g.total for g in more.groups} == {
+        "decision": 1, "log": 2, "task": 1, "delivery": 1, "release": 1}
+    out = search.everywhere(full, "relayer wallet")
+    assert out.startswith("By relevance: 1 message.\n\nMessages (board_read") and out.count("What may share a host") == 1
+    assert "\n\nThis has some of the words. By relevance: 1 decision, 2 log entries, 1 task, " in out
+    for i in range(4):
+        board.post(full, "FHS", ["COM"], f"A relayer's wallet {i}", "x", now=T0)
+    assert [f.word for f in search.look(full, "relayer wallet", ROOM)] == [""], "five are enough"
+    assert [f.word for f in search.look(full, "gwei", ROOM)] == [""], "one word has no parts"
     out = search.everywhere(full, "relay walle")
-    assert out.startswith("Nothing has all these words as they are; this has words that begin so. By relevance: 1 message.")
+    assert out.startswith("Nothing has all these words as they are; this has words that begin so. By relevance: 5 messages.")
     out = search.everywhere(full, "which host has the relayer's zebra")
     assert out.startswith("Nothing has all these words; this has some of them. By relevance: ") and "What may share a host" in out
     assert search.everywhere(full, "zebra") == "Nothing on the board has any of these words."
@@ -108,8 +119,9 @@ def test_a_private_log_is_the_owners(full):
     logs.set_private(full, "SEC", True)
     assert "1 log entry" in search.everywhere(full, "relayer") and "a finding" not in search.everywhere(full, "relayer")
     assert "a finding" not in search.everywhere(full, "looked at")
-    _, groups = search.look(full, "relayer", ROOM, owner=True)
-    assert {g.kind: g.total for g in groups}["log"] == 2
+    [found] = search.look(full, "relayer", ROOM, owner=True)
+    assert {g.kind: g.total for g in found.groups}["log"] == 2
+    assert "a finding" not in search.everywhere(full, "wallet looked"), "nor in what has some of the words"
 
 
 def test_the_index_follows_releases_and_older_boards(full, cfg, capsys, monkeypatch):
@@ -179,6 +191,11 @@ def test_the_owners_view(live, full):
         assert "<a href='#log'>2 log entries</a> · <a href='#task'>1 task</a>" in page and "value='relayer'>" in page
         assert re.findall(r"<h2 id='message'>([^<]+)</h2>", rest) == ["26 messages"] and rest.count("<tr>") == 26 and "All 26" not in rest
         assert "id='d-relayer-own-vps-030'" in c.get("/board/decisions").text and "id='t-1'" in c.get("/board/tasks").text
+        two = c.get("/board/find", params={"q": "relayer gwei"}).text
+        assert "Nothing has all these words; this has some of them." in two and "id='message'" in two
+        two = c.get("/board/find", params={"q": "relayer wallet"}).text
+        assert "This has some of the words." in two and "<h2 id='message'>1 message</h2>" in two and "<h2 id='message1'>25 messages</h2>" in two
+        assert "<a href='#log1'>2 log entries</a>" in two and "All 25" not in two
         assert "Give words to find." in c.get("/board/find").text and "Give words" in c.get("/board/find", params={"q": "?!"}).text
         assert "Nothing on the board has them." in c.get("/board/find", params={"q": "zebra"}).text
         odd = c.get("/board/find", params={"q": "a'b <i> & c", "kind": "x"}).text

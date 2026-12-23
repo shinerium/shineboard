@@ -62,7 +62,7 @@ sessions' tools (`board_find` with words) and in the owner's view (the box at
 the top): whoever looks for a fact does not know whether a decision, a message
 or a log holds it. Each kind has room of its own in the answer. Where nothing
 has all the words, it says so and gives what has words that begin so, then what
-has some of them. The project's documents are not on the board but in their
+has some of them; and where little has them all, what has some comes after it. The project's documents are not on the board but in their
 repositories; the owner's view makes links of the paths that a text names, and
 the search page leads to the same search there (`documents` and
 `documents_search` in the settings).

@@ -48,12 +48,16 @@ SOURCES = {
 }
 # A log entry's heading begins with its date and its session, which a hit names already.
 HEAD_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \(\d+\))? · (?:[A-Z][A-Z0-9]{1,9} · )?")
-# How the words were found, the strictest way that finds anything first.
+# How the words were found, the strictest way first.
 WAYS = {
     "all": "",
     "starts": "Nothing has all these words as they are; this has words that begin so.",
     "some": "Nothing has all these words; this has some of them.",
 }
+# What has all the words is little when it is less than this: then what has some of them
+# comes after it, in half the room.
+LITTLE = 5
+AFTER = "This has some of the words."
 
 
 @dataclass
@@ -71,6 +75,12 @@ class Group:
     kind: str
     total: int
     hits: list[Hit]
+
+
+@dataclass
+class Found:
+    word: str      # what to say of it: one of WAYS, or AFTER
+    groups: list[Group]
 
 
 def _matches(query: str) -> list[tuple[str, str]]:
@@ -108,17 +118,19 @@ def look(
     until: str = "",
     owner: bool = False,
     marks: tuple[str, str] = ("[", "]"),
-) -> tuple[str, list[Group]]:
-    """What has the query's words, by kind (at most `room` of each) and by relevance, and in which of
-    the WAYS it has them. Private logs are the owner's alone."""
+) -> list[Found]:
+    """What has the query's words, by kind (at most `room` of each) and by relevance: the strictest of
+    the WAYS that finds anything, and when that is LITTLE, what has some of the words after it.
+    Private logs are the owner's alone."""
     if not board.terms(query):
         raise board.BoardError("the query has no words to search for")
     for value in (since, until):
         if value and not board.DAY_RE.match(value):
             raise board.BoardError("since and until are dates, YYYY-MM-DD")
     conn.create_function("release_day", 1, releases.day_of, deterministic=True)
-    for way, match in _matches(query):
-        groups = []
+
+    def groups(match: str, room: dict[str, int], seen: dict[str, list[str]]) -> list[Group]:
+        out = []
         for kind, most in room.items():
             table, day, newer = SOURCES[kind]
             cond, args = "search MATCH ? AND search.kind = ?", [match, kind]
@@ -128,17 +140,31 @@ def look(
                 if value:
                     cond += f" AND {day} != '' AND {day} {op} ?"
                     args.append(value)
+            if seen.get(kind):
+                cond += f" AND search.ref NOT IN ({', '.join('?' * len(seen[kind]))})"
+                args += seen[kind]
             total = conn.execute(f"SELECT count(*) FROM search JOIN {table} WHERE {cond}", args).fetchone()[0]
             if not total:
                 continue
             rows = conn.execute(
-                f"SELECT t.*, snippet(search, 3, ?, ?, '…', 14) AS snip FROM search JOIN {table} WHERE {cond} "
-                f"ORDER BY bm25(search, 0, 0, 5.0, 1.0), {newer} DESC LIMIT ?", [*marks, *args, most]
+                f"SELECT t.*, search.ref AS found, snippet(search, 3, ?, ?, '…', 14) AS snip FROM search JOIN {table} "
+                f"WHERE {cond} ORDER BY bm25(search, 0, 0, 5.0, 1.0), {newer} DESC LIMIT ?", [*marks, *args, most]
             ).fetchall()
-            groups.append(Group(kind, total, [_hit(conn, kind, r) for r in rows]))
-        if groups:
-            return way, groups
-    return "", []
+            seen.setdefault(kind, []).extend(r["found"] for r in rows)
+            out.append(Group(kind, total, [_hit(conn, kind, r) for r in rows]))
+        return out
+
+    ways, seen = _matches(query), {}
+    for n, (way, match) in enumerate(ways):
+        found = groups(match, room, seen)
+        if not found:
+            continue
+        out = [Found(WAYS[way], found)]
+        if n < len(ways) - 1 and ways[-1][0] == "some" and sum(g.total for g in found) < LITTLE:
+            more = groups(ways[-1][1], {k: (most + 1) // 2 for k, most in room.items()}, seen)
+            out += [Found(AFTER, more)] if more else []
+        return out
+    return []
 
 
 def named(kinds: list[str] | None) -> list[str]:
@@ -158,19 +184,21 @@ def everywhere(
     limit = max(1, min(int(limit or 20), 50))
     asked = named(kinds)
     share = 1 / sum(KINDS[k][1] for k in asked) if len(asked) < len(KINDS) else 1
-    way, groups = look(conn, query, {k: max(1, round(limit * KINDS[k][1] * share)) for k in asked}, since, until)
-    if not groups:
+    found = look(conn, query, {k: max(1, round(limit * KINDS[k][1] * share)) for k in asked}, since, until)
+    if not found:
         return "Nothing on the board has any of these words" + (" in those days." if since or until else ".")
-    out = [(WAYS[way] + " " if WAYS[way] else "") + "By relevance: "
-           + ", ".join(board.shown(len(g.hits), g.total, *NAMES[g.kind]) for g in groups) + "."]
-    for g in groups:
-        out += ["", f"{NAMES[g.kind][1][0].upper()}{NAMES[g.kind][1][1:]} ({KINDS[g.kind][0]} reads one in full):"]
-        for h in g.hits:
-            head = {"message": "#", "delivery": "#", "log": "entry ", "task": "task "}.get(g.kind, "") + h.ref
-            facts = " · ".join(x for x in (head, h.day, h.who if g.kind != "decision" else "", h.state) if x)
-            out.append(f"- {facts} — {board.lead(h.title, 170)}")
-            if h.snippet:
-                out.append(f"  {h.snippet}")
+    out = []
+    for f in found:
+        out += ([""] if out else []) + [(f.word + " " if f.word else "") + "By relevance: "
+                                        + ", ".join(board.shown(len(g.hits), g.total, *NAMES[g.kind]) for g in f.groups) + "."]
+        for g in f.groups:
+            out += ["", f"{NAMES[g.kind][1][0].upper()}{NAMES[g.kind][1][1:]} ({KINDS[g.kind][0]} reads one in full):"]
+            for h in g.hits:
+                head = {"message": "#", "delivery": "#", "log": "entry ", "task": "task "}.get(g.kind, "") + h.ref
+                facts = " · ".join(x for x in (head, h.day, h.who if g.kind != "decision" else "", h.state) if x)
+                out.append(f"- {facts} — {board.lead(h.title, 170)}")
+                if h.snippet:
+                    out.append(f"  {h.snippet}")
     return "\n".join(out)
 
 

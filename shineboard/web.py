@@ -547,7 +547,8 @@ class Web:
             "task": f"/board/tasks#t-{h.ref}", "delivery": f"/board/tree/{h.ref}", "release": f"/board/release/{h.ref}",
         }[kind]
 
-    def _hits(self, q: str, g: search.Group) -> str:
+    def _hits(self, q: str, g: search.Group, part: int = 0) -> str:
+        """One kind's hits; `part` is 0 for what has all the words, 1 for what has some of them after it."""
         rows = "".join(
             f"<tr><td class='nowrap'><a href='{esc(self._place(g.kind, h))}'>"
             f"{esc(h.day if g.kind == 'decision' else ('#' if g.kind in ('message', 'delivery') else '') + h.ref)}</a>"
@@ -561,10 +562,10 @@ class Web:
         )
         many = search.NAMES[g.kind][1]
         more = ""
-        if g.total > len(g.hits):
+        if g.total > len(g.hits) and not part:
             more = (f"<p class='muted'>The first {len(g.hits)}.</p>" if len(g.hits) >= ALL_ROOM else
                     f"<p><a href='/board/find?q={quote_plus(q)}&amp;kind={g.kind}'>All {g.total} {esc(many)}</a></p>")
-        return f"<h2 id='{g.kind}'>{esc(self._count(g))}</h2><table>{rows}</table>{more}"
+        return f"<h2 id='{g.kind}{part or ''}'>{esc(self._count(g))}</h2><table>{rows}</table>{more}"
 
     @staticmethod
     def _count(g: search.Group) -> str:
@@ -585,18 +586,18 @@ class Web:
         body = f"<h1>Search{': ' + esc(q) if q else ''}</h1>"
         if found is None:
             return self._frame("Search", body + "<p class='muted'>Give words to find.</p>")
-        way, groups = found
         if self.cfg.documents_search:
             to = self.cfg.documents_search.replace("{words}", quote_plus(q))
             body += f"<p><a href='{esc(to)}' rel='noreferrer'>The same words in the documents</a></p>"
         if kind in search.KINDS:
             body += f"<p><a href='/board/find?q={quote_plus(q)}'>Everything on the board</a></p>"
-        if search.WAYS.get(way):
-            body += f"<p class='muted'>{esc(search.WAYS[way])}</p>"
-        if len(groups) > 1:
-            body += "<p>" + " · ".join(f"<a href='#{g.kind}'>{esc(self._count(g))}</a>" for g in groups) + "</p>"
-        body += "".join(self._hits(q, g) for g in groups) or "<p class='muted'>Nothing on the board has them.</p>"
-        return self._frame("Search", body, words=q)
+        for n, f in enumerate(found):
+            if f.word:
+                body += f"<p class='muted'>{esc(f.word)}</p>"
+            if len(f.groups) > 1:
+                body += "<p>" + " · ".join(f"<a href='#{g.kind}{n or ''}'>{esc(self._count(g))}</a>" for g in f.groups) + "</p>"
+            body += "".join(self._hits(q, g, n) for g in f.groups)
+        return self._frame("Search", body if found else body + "<p class='muted'>Nothing on the board has them.</p>", words=q)
 
     async def tasks(self, request: Request) -> Response:
         if not await self._authed(request):
