@@ -60,6 +60,13 @@ class Config:
     # The shared tree's repository, such as https://github.com/OWNER/NAME: the
     # Tree page links its deliveries to their commits there. Empty: no links.
     tree_url: str = ""
+    # Where the project's documents are: the start of a document's path as the
+    # sessions write it, and the https address that takes its place. The owner's
+    # view makes links of them. A key without a closing / is one document; an
+    # address with {name} gets the file's name. Empty: no links.
+    documents: dict[str, str] = field(default_factory=dict)
+    # A search through the documents, with {words}: the search page leads to it.
+    documents_search: str = ""
 
     @property
     def base(self) -> str:
@@ -103,6 +110,13 @@ def load(path: str | None = None) -> Config:
         repo = urlparse(cfg.tree_url)
         if repo.scheme != "https" or not repo.netloc or repo.query or repo.fragment:
             raise ValueError(f"{path}: tree_url must be a repository's https address, such as https://github.com/OWNER/NAME")
+    if not isinstance(cfg.documents, dict) or not all(isinstance(v, str) for v in cfg.documents.values()):
+        raise ValueError(f"{path}: [documents] is a table of paths and addresses")
+    addresses = list(cfg.documents.values()) + ([cfg.documents_search] if cfg.documents_search else [])
+    if any(urlparse(a).scheme != "https" or not urlparse(a).netloc for a in addresses):
+        raise ValueError(f"{path}: the documents' addresses are https ones, such as https://github.com/OWNER/NAME/blob/main/")
+    if cfg.documents_search and "{words}" not in cfg.documents_search:
+        raise ValueError(f"{path}: documents_search needs {{words}} where the words go")
     if not 0 < cfg.prometheus_timeout_seconds <= 120:
         raise ValueError(f"{path}: prometheus_timeout_seconds must be between 0 and 120")
     try:

@@ -124,7 +124,8 @@ def test_find(conn):
     listing = board.find(conn, sender="FHS")
     assert f"#{m2}" in listing and f"#{m1}" not in listing
     assert f"#{m1}" in board.find(conn, to="COM", state="open") and f"#{m2}" not in board.find(conn, to="COM", state="open")
-    assert board.find(conn, "nothingmatches") == "No messages found."
+    assert board.find(conn, "nothingmatches").startswith("No messages found. board_find(query) looks through everything")
+    assert board.find(conn, sender="SEC") == "No messages found."
     with pytest.raises(board.BoardError):
         board.find(conn, since="18 November")
 
@@ -229,7 +230,8 @@ def test_a_list_that_stops_short_says_so(conn):
     assert board.find(conn, limit=5).startswith("5 of 53 messages, newest first:\n")
     assert board.find(conn, "gateway", limit=50).startswith("50 of 53 messages, newest first by relevance:\n")
     assert board.find(conn, "gateway", to="FHS", limit=1).startswith("1 of 53 messages, newest first by relevance:\n")
-    assert board.find(conn, "gateway", to="PQ") == "No messages found."
+    assert board.find(conn, "gateway", to="PQ").startswith("No messages found. board_find(query) looks")
+    assert board.decisions(conn, "nothingmatches").startswith("No decisions found. board_find(query) looks")
     # The active ones too, by the messages and not by the lines they take.
     for i in range(1, 11):
         board.set_part(conn, i, "FHS", "done", now=dt.datetime(2020, 1, 1, tzinfo=dt.UTC))

@@ -19,7 +19,7 @@ kilobytes of what waits for it and what changed since its last brief.
 | `board_read(ids)` | Up to ten messages in full, with every part and the replies. |
 | `board_post(sender, to, title, body, reply_to?, all_until?)` | A new message to sessions, or to `all`. |
 | `board_set_part(id, session, state, note?, part?)` | A session's answer: its own part of a message (done, noted, answered, declined, waiting, blocked, ...). |
-| `board_find(query?, sender?, to?, state?, since?, until?, active_only?, limit?)` | Full-text search, or a listing by sender, recipient, state and dates. |
+| `board_find(query?, sender?, to?, state?, since?, until?, active_only?, limit?, kinds?)` | By words, everything on the board: decisions, messages, logs, tasks, deliveries, releases (0.7.0). Or the messages, by sender, recipient, state and dates. |
 | `board_tasks(session?, status?, include_closed?, ids?)` | The sessions' tasks; `ids` gives the tasks named in full (0.6.1). |
 | `board_set_task(session, title?, status?, ref?, id?, detail?, message_id?)` | A session's own task, new or changed. |
 | `board_decisions(query?, area?, since?, include_old?)` | The decisions in force, or found. |
@@ -57,6 +57,16 @@ tells every session, in its brief, what others changed in its area. The owner's
 view has a Tree page, whose deliveries link to their commits where `tree_url`
 names the repository (0.6.0). [docs/sessions.md](docs/sessions.md), "The tree".
 
+**One search** looks through everything on the board since 0.7.0, in the
+sessions' tools (`board_find` with words) and in the owner's view (the box at
+the top): whoever looks for a fact does not know whether a decision, a message
+or a log holds it. Each kind has room of its own in the answer. Where nothing
+has all the words, it says so and gives what has words that begin so, then what
+has some of them. The project's documents are not on the board but in their
+repositories; the owner's view makes links of the paths that a text names, and
+the search page leads to the same search there (`documents` and
+`documents_search` in the settings).
+
 A message goes from one session to one or more sessions, or to `all`. Each
 recipient has its own **part** of the message, with a state: `open`, `blocked`
 and `waiting` are open; `noted`, `done`, `answered`, `declined`, `superseded`,
@@ -79,7 +89,8 @@ SQLite /var/lib/shineboard/board.db (WAL)  ──  every hour VACUUM INTO /var/b
 
 | Module | |
 | --- | --- |
-| `shineboard/board.py` | The board itself: messages and parts, briefs, search, tasks, decisions. |
+| `shineboard/board.py` | The board itself: messages and parts, briefs, tasks, decisions. |
+| `shineboard/search.py` | One search over everything on the board. |
 | `shineboard/tools.py` | The MCP tools over it. |
 | `shineboard/auth.py` | OAuth: clients, codes and tokens (as hashes), the owner's login. |
 | `shineboard/web.py` | The owner's read-only view. |

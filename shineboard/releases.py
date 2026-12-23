@@ -60,6 +60,12 @@ def cells(line: str) -> list[str]:
     return [p.strip() for p in parts]
 
 
+def day_of(line: str) -> str:
+    """The day of a release's row; a planned one is after every other."""
+    m = DATE_CELL_RE.match((cells(line) + ["", ""])[1])
+    return m.group(1) if m else "9999-12-31"
+
+
 def version_of(cell: str) -> str:
     m = VERSION_RE.search(cell.replace("`", "").replace("*", ""))
     return m.group(0) if m else ""
@@ -128,6 +134,18 @@ def _rows(conn: sqlite3.Connection) -> list[sqlite3.Row]:
     return conn.execute("SELECT * FROM releases ORDER BY ord DESC").fetchall()
 
 
+def _index(conn: sqlite3.Connection, version: str) -> None:
+    """The words by which the search finds a release: all of its row."""
+    row = conn.execute("SELECT line FROM releases WHERE version = ?", (version,)).fetchone()
+    conn.execute("DELETE FROM search WHERE kind = 'release' AND ref = ?", (version,))
+    if row is not None:
+        c = [v.replace("<br>", " ").replace("\\|", "|") for v in cells(row["line"])]
+        conn.execute(
+            "INSERT INTO search(kind, ref, title, body) VALUES ('release', ?, ?, ?)",
+            (version, " ".join([version, *c[1:3]]), " ".join(c[3:])),
+        )
+
+
 # --- import and export ---------------------------------------------------------
 
 
@@ -166,6 +184,9 @@ def import_doc(
                 "INSERT INTO releases(version, ord, line, source, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?)",
                 (v, base + i, line, f"import:{source}", t, t),
             )
+        conn.execute("DELETE FROM search WHERE kind = 'release'")
+        for r in _rows(conn):
+            _index(conn, r["version"])
         name = os.path.basename(source) or "releases.md"
         conn.execute(
             "INSERT INTO release_doc(id, intro, header, tail, source, filename, updated_at) VALUES (1, ?, ?, ?, ?, ?, ?) "
@@ -315,6 +336,8 @@ def write(
             if rename:
                 conn.execute("UPDATE release_history SET version = ? WHERE version = ?", (rename, version))
             what = ("added to" if append else "written again") + (f", now {rename}" if rename else "")
+        for v in {version, rename or version}:
+            _index(conn, v)
         board.audit(conn, session, client, "release_write", rename or version, ", ".join(sorted(given)) or "rename")
     return f"Release {version}: {what} ({', '.join(sorted(given)) or 'its name'}; the row is {len(line)} characters)."
 

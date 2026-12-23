@@ -20,7 +20,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp_types import ToolAnnotations
 from pydantic import Field
 
-from . import board, db, logs, metrics, releases, tree
+from . import board, db, logs, metrics, releases, search, tree
 from .config import Config
 
 SessionArg = Annotated[str, Field(description="Your session's prefix, such as COM or FHS")]
@@ -111,22 +111,31 @@ def register(server: MCPServer, store: Store) -> None:
 
     @server.tool(
         description=(
-            "Search every message, old ones too, by words (title, body and the parts' notes), or list them by "
-            "sender, recipient, state and date. Newest first, or by relevance with words."
+            "Search everything on the board by words, by relevance: the decisions, the messages (old ones too, with "
+            "their parts' notes), the logs, the tasks, the tree's deliveries and the releases; `kinds` keeps to some. "
+            "Or list the messages, newest first, by sender, recipient, state and date: with one of these, words "
+            "search the messages alone."
         ),
         annotations=READ,
         structured_output=False,
     )
     async def board_find(
-        query: Annotated[str, Field(description="Words to find, such as 'ShineKey repository'; empty to list")] = "",
+        query: Annotated[str, Field(description="Words to find, such as 'relayer host'; empty to list messages")] = "",
         sender: Annotated[str, Field(description="Only messages from this session")] = "",
         to: Annotated[str, Field(description="Only messages to this session (or all)")] = "",
         state: Annotated[str, Field(description="Only messages with a part in this state (with `to`: that session's part)")] = "",
         since: Annotated[str, Field(description="From this date, YYYY-MM-DD")] = "",
         until: Annotated[str, Field(description="To this date, YYYY-MM-DD")] = "",
         active_only: Annotated[bool, Field(description="Only messages still open, in force or changed in the last 7 days")] = False,
-        limit: Annotated[int, Field(description="At most this many, 1 to 50")] = 20,
+        limit: Annotated[int, Field(description="At most about this many in all, 1 to 50")] = 20,
+        kinds: Annotated[list[str] | None, Field(
+            description="With words: only decision, message, log, task, delivery or release; empty for all")] = None,
     ) -> str:
+        if query.strip() and not (sender or to or state or active_only):
+            return await store.run(search.everywhere, query, kinds, since, until, limit)
+        if kinds and await store.run(lambda conn: search.named(kinds)) != ["message"]:
+            raise ToolError("sender, to, state and active_only are the messages' own, and other kinds are found by words: "
+                            "give a query without them, or leave kinds out")
         return await store.run(board.find, query, sender, to, state, since, until, active_only, limit)
 
     @server.tool(
@@ -189,7 +198,7 @@ def register(server: MCPServer, store: Store) -> None:
         decision: Annotated[str, Field(description="What was decided, in a few sentences")],
         decided_on: Annotated[str, Field(description="YYYY-MM-DD")],
         areas: Annotated[list[str] | None, Field(description="The sessions it concerns")] = None,
-        home: Annotated[str, Field(description="Where it is recorded, such as license/LicensingApproach.md section 6")] = "",
+        home: Annotated[str, Field(description="Where it is recorded: docs/design/porc/shining.md 4 in the node's tree, knowledge/apps/apps-plan.md 9 in the knowledge base")] = "",
         decided_by: Annotated[str, Field(description="Who decided: user unless otherwise")] = "user",
         supersedes: Annotated[str, Field(description="The key of a decision this one replaces")] = "",
     ) -> str:
@@ -209,7 +218,7 @@ def register(server: MCPServer, store: Store) -> None:
         description=(
             "Write your session's handoff note into its log (claude/working-agreement.md, \"Handoff and session log\"). "
             "`heading` is the line after `### `; without a date the board puts `<date> · <session> · ` first. `body` is "
-            "the note's lines (Done, Needs, Versions bumped, Files, Touched outside my area, Tests, Docs refreshed, Open). "
+            "the note's lines (Done, Needs, Versions bumped, Files, Touched outside my area, Tests, Docs, Open). "
             "With `entry`, your earlier entry is written again, or `append` adds to it; the earlier text is kept. "
             "The answer names any line of the form the note lacks."
         ),
@@ -227,8 +236,8 @@ def register(server: MCPServer, store: Store) -> None:
 
     @server.tool(
         description=(
-            "Read the release history (COM's claude/releases.md until 22 December 2026): without `version` the "
-            "releases, newest first; with it one release's row in full (0.2.6 is enough for 0.2.6-a0cc94a0)."
+            "Read the release history: without `version` the releases, newest first; with it one release's row in "
+            "full (0.2.6 is enough for 0.2.6-a0cc94a0)."
         ),
         annotations=READ,
         structured_output=False,

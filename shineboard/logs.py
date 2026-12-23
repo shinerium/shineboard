@@ -154,7 +154,8 @@ def _index(conn: sqlite3.Connection, eid: int, session: str, heading: str, body:
 
 def _line_rx(name: str) -> re.Pattern:
     # Also with a word in parentheses before the colon: `- Done (on the user's word of today):`.
-    return re.compile(r"^- (?:\*\*)?" + re.escape(name) + r"(?:\*\*)?(?:\s*\([^)]*\))?:(?:\*\*)?\s*(.*)$", re.IGNORECASE)
+    names = "(?:" + "|".join(re.escape(n) for n in (FORMER.get(name, name), name)) + ")"
+    return re.compile(r"^- (?:\*\*)?" + names + r"(?:\*\*)?(?:\s*\([^)]*\))?:(?:\*\*)?\s*(.*)$", re.IGNORECASE)
 
 
 def missing_lines(body: str) -> list[str]:
@@ -497,7 +498,10 @@ def read(conn: sqlite3.Connection, session: str = "", entries: list[int] | None 
     return "\n\n---\n\n".join(out)
 
 
-LINE_NAMES = ("Done", "Needs", "Versions bumped", "Files", "Touched outside my area", "Tests", "Docs refreshed", "Open")
+LINE_NAMES = ("Done", "Needs", "Versions bumped", "Files", "Touched outside my area", "Tests", "Docs", "Open")
+# A line's former name, which the notes written until then have: "Docs refreshed" named the
+# documents' copies in the claude.ai project, which went on 23 December 2026.
+FORMER = {"Docs": "Docs refreshed"}
 
 
 def find(
@@ -526,7 +530,7 @@ def find(
             args.append(value)
     names = []
     for ln in lines or []:
-        match = next((n for n in LINE_NAMES if n.lower() == (ln or "").strip().lower()), None)
+        match = next((n for n in LINE_NAMES if (ln or "").strip().lower() in (n.lower(), FORMER.get(n, n).lower())), None)
         if not match:
             raise LogError("lines are handoff lines: " + ", ".join(LINE_NAMES))
         names.append(match)
@@ -550,7 +554,7 @@ def find(
             args + [name, limit],
         ).fetchall()
     if not rows:
-        return "No log entries found."
+        return "No log entries found." + (board.ELSEWHERE if query else "")
     out = []
     for r in rows:
         out.append(f"- entry {r['id']} · {r['session']} · {board.lead(r['heading'], 170)}")

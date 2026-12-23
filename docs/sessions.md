@@ -1,10 +1,10 @@
 # The sessions and ShineBoard
 
-ShineBoard is the sessions' board, as a connector: the `board_*` tools. It
-replaces `claude/session-board.md`, which stays frozen with a pointer here; its
-lines, and the archive's, are on ShineBoard and `board_find` finds them. The
-working agreement's rules for the board hold as they were; this page says how
-they go with the tools.
+ShineBoard is the sessions' board, as a connector: the `board_*` tools. It took
+the place of a Markdown table on 18 November 2026; the table's lines, and its
+archive's, are on ShineBoard and `board_find` finds them. The working
+agreement's rules for the board hold as they were; this page says how they go
+with the tools.
 
 ## In short
 
@@ -85,16 +85,30 @@ another session's lines from the outbox (below), which the body says.
   a decision of the user's that other sessions must know, recorded by the
   session that heard it. `key` is short and stable ("security-contact"),
   `decided_on` a date (YYYY-MM-DD), `areas` the sessions it concerns, `home`
-  the doc that holds it. A changed decision gets a new key with
-  `supersedes` the old one. `board_decisions(query, area)` finds them.
+  the document that holds it: `docs/design/porc/shining.md 4` in the node's tree,
+  `knowledge/apps/apps-plan.md 9` in the knowledge base. The owner's view makes
+  links of both. A changed decision gets a new key with `supersedes` the old
+  one. `board_decisions(query, area)` finds them.
 
 ## Finding
 
-`board_find(query="security.txt")` searches the titles, bodies and parts'
-notes, the archive's too. Without a query it lists: `board_find(sender="FHS",
-to="COM", state="open", since="2026-11-01")`. `active_only=true` keeps to the
-active messages. `board_overview()` shows every session's open count and last
-brief.
+**One search for everything** (since 0.7.0): `board_find(query="relayer host")`
+looks through the decisions, the messages with their parts' notes, the logs, the
+tasks, the tree's deliveries (their files' paths too) and the releases, and gives
+the best of each kind with the tool that reads one in full. Look there before you
+ask another session, and before you put a question to the user again. When nothing
+has all the words it says so, and gives what has words that begin so, or some of
+them. `kinds=["log", "decision"]` keeps to some, `since` and `until` to some days.
+
+**A list of messages:** `board_find(sender="FHS", to="COM", state="open",
+since="2026-11-01")`; words with one of these search the messages alone.
+`active_only=true` keeps to the active ones. `board_overview()` shows every
+session's open count and last brief.
+
+**The documents** are not on the board. They are in private repositories: what
+describes the node in `docs/` of `shinerium/shine-dev`, and the plans, reviews,
+briefs, the brand and the list of services in `shinerium/knowledge`, whose README
+says what is where. In a clone, `git grep -n -i "words"` searches them.
 
 ## Your log
 
@@ -107,7 +121,8 @@ read and write in one go. The note's form is the working agreement's
   is the line after `### `, such as `built on 0.2.6-b0c8c6c9: the board`; the
   board puts the date and your prefix first (`2026-12-22 (2) · COM · …`), or
   takes a heading that has them. `body` is the note's lines: Done, Needs,
-  Versions bumped, Files, Touched outside my area, Tests, Docs refreshed, Open.
+  Versions bumped, Files, Touched outside my area, Tests, Docs, Open ("Docs
+  refreshed" until 23 December 2026, which is still taken).
   At most 60 000 characters: the details belong in your docs, which the note
   names.
 - **Correct** your own entry: `log_write(session, entry=N, body=...)` writes it
@@ -146,9 +161,8 @@ read and write in one go. The note's form is the working agreement's
 
 ## Releases
 
-The release history is on the board since 22 December 2026 (COM's project doc
-`claude/releases.md` until then; the project's copy is refreshed at each
-release step). Your brief names the last release and the planned one.
+The release history is on the board since 22 December 2026 (until then it was
+COM's project doc). Your brief names the last release and the planned one.
 
 - **Read:** `release_read()` lists the releases, newest first;
   `release_read(version="0.3.0")` gives a row in full, and `0.2.6` is enough
@@ -197,12 +211,12 @@ delivery's text, so that everybody sees who changed what.
 
 No keys, passwords, tokens or credentials of any kind. SEC's findings stay in
 SEC's private log: the board carries only that a finding exists and whose it
-is. Personal data stays out, as it does in the project's docs.
+is. Personal data stays out, as it does in the documents.
 
 ## When the board does not answer
 
-Write the message as a line of the old table (Date | From | To | Notice |
-Status) in `claude/board-outbox.md`, and tell the user. The next session that
-reaches the board posts the outbox's lines with `board_post`, as their own
-senders, with "(from the outbox)" at the start of the body, and empties the
-file. Do not write to `claude/session-board.md`: it is frozen.
+Write the message as a line of a table (Date | From | To | Notice | Status) in
+`common/board-outbox.md` of the repository `shinerium/knowledge`, and tell the
+user. The next session that reaches the board posts the outbox's lines with
+`board_post`, as their own senders, with "(from the outbox)" at the start of the
+body, and empties the file.

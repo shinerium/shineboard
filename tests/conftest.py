@@ -27,6 +27,9 @@ def make_cfg(tmp_path, port: int = 8471) -> Config:
         listen_port=port,
         database=str(tmp_path / "board.db"),
         backup_dir=str(tmp_path / "backups"),
+        documents={"docs/": "https://git.example/o/node/blob/main/docs/", "claude/": "https://git.example/find?q=path:{name}&t=1",
+                   "claude/agreement.md": "https://docs.example/agreement"},
+        documents_search="https://git.example/find?q={words}&t=1",
     )
     conn = db.connect(cfg.database)
     db.init(conn, cfg.sessions)

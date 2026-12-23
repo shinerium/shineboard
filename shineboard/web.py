@@ -14,13 +14,13 @@ import html
 import re
 from collections.abc import Callable
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, quote_plus
 
 import anyio
 from starlette.requests import Request
 from starlette.responses import RedirectResponse, Response
 
-from . import auth, board, db, logs, releases, tree
+from . import auth, board, db, logs, releases, search, tree
 from .config import Config
 
 STYLE = """
@@ -47,6 +47,7 @@ th { color: var(--muted); font-weight: 600; font-size: .85rem; }
 .state-open, .state-blocked, .state-waiting { color: var(--open); font-weight: 600; }
 .state-in-force { color: var(--amber); font-weight: 600; }
 .state-done, .state-noted, .state-answered, .state-no-answer { color: var(--closed); }
+mark { background: transparent; color: inherit; font-weight: 700; }
 code { background: var(--code); padding: 0 3px; border-radius: 3px; font-size: .92em; overflow-wrap: anywhere; }
 .body p { margin: .6em 0; overflow-wrap: anywhere; }
 ul.parts { padding-left: 1.2em; } label { display: block; margin: 12px 0; }
@@ -54,17 +55,50 @@ ul.parts { padding-left: 1.2em; } label { display: block; margin: 12px 0; }
 """
 
 
-def inline(text: str) -> str:
-    """Escaped text with `code`, **bold** and links to #messages; no other markup passes."""
-    out = html.escape(text or "")
+# How many of each kind the search page shows at first; its links show all of one.
+PAGE_ROOM = {"decision": 10, "message": 10, "log": 8, "task": 6, "delivery": 6, "release": 4}
+ALL_ROOM = 200
+
+
+class Docs:
+    """Links to the project's documents, which are in repositories and not on the board (config.py, `documents`)."""
+
+    def __init__(self, places: dict[str, str]):
+        self.places = places
+        ways = [re.escape(k) + (r"[\w./-]*\w\.md" if k.endswith("/") else "") for k in places]
+        self.rx = re.compile(r"(?<![\w./-])(" + "|".join(ways) + r")(?![\w/-]|\.\w)") if ways else None
+
+    def __call__(self, escaped: str) -> str:
+        return self.rx.sub(self._link, escaped) if self.rx else escaped
+
+    def _link(self, m: re.Match) -> str:
+        path = m.group(1)
+        if ".." in path:
+            return path
+        # The longest that fits: one document's own address goes before its folder's.
+        key = max((k for k in self.places if path == k or (k.endswith("/") and path.startswith(k))), key=len)
+        to = self.places[key]
+        if "{name}" in to:
+            to = to.replace("{name}", quote(path.rsplit("/", 1)[-1], safe=""))
+        elif key.endswith("/"):
+            to += quote(path[len(key):])
+        return f"<a href='{esc(to)}' rel='noreferrer'>{path}</a>"
+
+
+NO_DOCS = Docs({})
+
+
+def inline(text: str, docs: Docs = NO_DOCS) -> str:
+    """Escaped text with `code`, **bold**, links to #messages and to the documents it names; no other markup passes."""
+    out = docs(html.escape(text or ""))
     out = re.sub(r"`([^`\n]+)`", r"<code>\1</code>", out)
     out = re.sub(r"\*\*([^*\n]+)\*\*", r"<strong>\1</strong>", out)
     return re.sub(r"(?<![\w/&])#(\d+)\b", r"<a href='/board/m/\1'>#\1</a>", out)
 
 
-def render(text: str) -> str:
+def render(text: str, docs: Docs = NO_DOCS) -> str:
     """inline() in paragraphs."""
-    return "".join(f"<p>{inline(p).replace(chr(10), '<br>')}</p>" for p in (text or "").split("\n\n") if p.strip())
+    return "".join(f"<p>{inline(p, docs).replace(chr(10), '<br>')}</p>" for p in (text or "").split("\n\n") if p.strip())
 
 
 def esc(s: Any) -> str:
@@ -78,6 +112,7 @@ def states_html(parts) -> str:
 class Web:
     def __init__(self, cfg: Config):
         self.cfg = cfg
+        self.docs = Docs(cfg.documents)
 
     async def _run(self, fn: Callable[..., Any], *args: Any) -> Any:
         def call() -> Any:
@@ -92,12 +127,13 @@ class Web:
     async def _authed(self, request: Request) -> bool:
         return auth.cookie_valid(await self._secret(), request.cookies.get(auth.COOKIE))
 
-    def _frame(self, title: str, body: str, status: int = 200) -> Response:
+    def _frame(self, title: str, body: str, status: int = 200, words: str = "") -> Response:
         nav = (
             "<nav><a href='/board'><strong>ShineBoard</strong></a><a href='/board/tasks'>Tasks</a>"
             "<a href='/board/decisions'>Decisions</a><a href='/board/releases'>Releases</a><a href='/board/tree'>Tree</a>"
             "<a href='/board/logout'>Log out</a>"
-            "<form method='get' action='/board/find'><input type='search' name='q' placeholder='Search'>"
+            "<form method='get' action='/board/find'><input type='search' name='q' placeholder='Search'"
+            f"{' value=' + chr(39) + esc(words) + chr(39) if words else ''}>"
             "<button type='submit'>Find</button></form></nav>"
         )
         return auth.page(title, nav + body, status)
@@ -117,6 +153,7 @@ class Web:
             ("/board/log/{name}/{entry:int}", ["GET"], self.log_entry),
             ("/board/releases", ["GET"], self.releases),
             ("/board/releases.md", ["GET"], self.releases_md),
+            ("/board/release/{version}", ["GET"], self.release),
             ("/board/tree", ["GET"], self.tree),
             ("/board/tree/{number:int}", ["GET"], self.tree_delivery),
         ]
@@ -220,7 +257,7 @@ class Web:
         m, parts, replies = found
         items = "".join(
             f"<li><strong>{esc(p['session'])}</strong>: <span class='state-{esc(p['state'])}'>{esc(p['state'])}</span>"
-            f"{(' — ' + inline(p['note'])) if p['note'] else ''} <span class='muted'>({esc(p['updated_at'][:10])})</span></li>"
+            f"{(' — ' + inline(p['note'], self.docs)) if p['note'] else ''} <span class='muted'>({esc(p['updated_at'][:10])})</span></li>"
             for p in parts
         )
         reply = f" · reply to <a href='/board/m/{m['reply_to']}'>#{m['reply_to']}</a>" if m["reply_to"] else ""
@@ -231,7 +268,7 @@ class Web:
         body = (
             f"<p class='muted'>#{m['id']} · {esc(m['day'])} · <a href='/board/s/{esc(m['sender'])}'>{esc(m['sender'])}</a>"
             f" → {esc(', '.join(p['session'] for p in parts))}{reply} · {esc(m['source'])}</p>"
-            f"<h1>{esc(m['title'])}</h1><div class='body'>{render(m['body'])}</div>"
+            f"<h1>{esc(m['title'])}</h1><div class='body'>{render(m['body'], self.docs)}</div>"
             f"<h2>Parts</h2><ul class='parts'>{items}</ul>{rep}"
         )
         return self._frame(f"#{m['id']}", body)
@@ -299,7 +336,7 @@ class Web:
 
         rows = await self._run(fn)
         items = "".join(
-            f"<tr><td>{esc(v)}</td><td class='muted'>{esc(board.lead(c[1], 80))}</td><td>{esc(board.lead(c[2], 200))}</td>"
+            f"<tr><td><a href='/board/release/{quote(v)}'>{esc(v)}</a></td><td class='muted'>{esc(board.lead(c[1], 80))}</td><td>{esc(board.lead(c[2], 200))}</td>"
             f"<td class='muted'>{esc(board.lead(c[4], 160))}</td></tr>"
             for v, c in rows
         )
@@ -310,6 +347,28 @@ class Web:
                if rows else "<p class='muted'>None on the board yet.</p>")
         )
         return self._frame("Releases", body)
+
+    async def release(self, request: Request) -> Response:
+        """/board/release/VERSION: one release's row in full."""
+        if not await self._authed(request):
+            return self._need_login(request)
+        version = request.path_params["version"]
+
+        def fn(conn):
+            row = conn.execute("SELECT line FROM releases WHERE version = ?", (version,)).fetchone()
+            return None if row is None else (releases._columns(conn), releases.cells(row["line"]))
+
+        found = await self._run(fn)
+        if found is None:
+            return self._frame("Not found", "<h1>No such release</h1>", 404)
+        names, values = found
+        # A cell is one line of a table: its breaks are <br>, its pipes escaped.
+        body = "<p class='muted'><a href='/board/releases'>Releases</a></p>" + f"<h1>{esc(version)}</h1>" + "".join(
+            f"<h2>{esc(names[i] if i < len(names) else '')}</h2><div class='body'>"
+            f"{render(v.replace('<br>', chr(10) * 2).replace(chr(92) + '|', '|'), self.docs)}</div>"
+            for i, v in enumerate(values) if i and v
+        )
+        return self._frame(version, body)
 
     async def releases_md(self, request: Request) -> Response:
         if not await self._authed(request):
@@ -477,38 +536,76 @@ class Web:
             return self._frame("Not found", "<h1>No such entry</h1>", 404)
         body = (
             f"<p class='muted'><a href='/board/log/{esc(name)}'>{esc(name)}'s log</a> · entry {row['id']} · "
-            f"{esc(row['source'])}</p><h1>{esc(row['heading'])}</h1><div class='body'>{render(row['body'])}</div>"
+            f"{esc(row['source'])}</p><h1>{esc(row['heading'])}</h1><div class='body'>{render(row['body'], self.docs)}</div>"
         )
         return self._frame(f"{name} {row['id']}", body)
 
+    @staticmethod
+    def _place(kind: str, h: search.Hit) -> str:
+        return {
+            "decision": f"/board/decisions#d-{h.ref}", "message": f"/board/m/{h.ref}", "log": f"/board/log/{h.who}/{h.ref}",
+            "task": f"/board/tasks#t-{h.ref}", "delivery": f"/board/tree/{h.ref}", "release": f"/board/release/{h.ref}",
+        }[kind]
+
+    def _hits(self, q: str, g: search.Group) -> str:
+        rows = "".join(
+            f"<tr><td class='nowrap'><a href='{esc(self._place(g.kind, h))}'>"
+            f"{esc(h.day if g.kind == 'decision' else ('#' if g.kind in ('message', 'delivery') else '') + h.ref)}</a>"
+            + (f"<br><span class='muted'>{esc(h.day)}</span>" if g.kind != "decision" else "")
+            + f"</td><td><a href='{esc(self._place(g.kind, h))}'>{esc(board.lead(h.title, 200))}</a>"
+            f" <span class='muted'>{esc(h.ref if g.kind == 'decision' else h.who)}</span>"
+            + (f" <span class='state-{'open' if h.state.startswith('open') else 'closed'}'>{esc(h.state)}</span>" if h.state else "")
+            + (f"<br><span class='muted'>{esc(h.snippet).replace(chr(1), '<mark>').replace(chr(2), '</mark>')}</span>" if h.snippet else "")
+            + "</td></tr>"
+            for h in g.hits
+        )
+        many = search.NAMES[g.kind][1]
+        more = ""
+        if g.total > len(g.hits):
+            more = (f"<p class='muted'>The first {len(g.hits)}.</p>" if len(g.hits) >= ALL_ROOM else
+                    f"<p><a href='/board/find?q={quote_plus(q)}&amp;kind={g.kind}'>All {g.total} {esc(many)}</a></p>")
+        return f"<h2 id='{g.kind}'>{esc(self._count(g))}</h2><table>{rows}</table>{more}"
+
+    @staticmethod
+    def _count(g: search.Group) -> str:
+        return f"{g.total} {search.NAMES[g.kind][0 if g.total == 1 else 1]}"
+
     async def find(self, request: Request) -> Response:
+        """/board/find: everything on the board that has the words, by kind; `kind` shows all of one."""
         if not await self._authed(request):
             return self._need_login(request)
         q = request.query_params.get("q", "").strip()
+        kind = request.query_params.get("kind", "")
+        room = {kind: ALL_ROOM} if kind in search.KINDS else PAGE_ROOM
 
         def fn(conn):
-            fts = board._fts(q)
-            if not fts:
-                return None
-            rows = conn.execute(
-                "SELECT m.* FROM search JOIN messages m ON m.id = CAST(search.ref AS INTEGER) WHERE search MATCH ? "
-                "AND search.kind = 'message' ORDER BY bm25(search, 0, 0, 5.0, 1.0), m.id DESC LIMIT 100",
-                (fts,),
-            ).fetchall()
-            return self._rows(conn, rows)
+            return search.look(conn, q, room, owner=True, marks=(chr(1), chr(2))) if board.terms(q) else None
 
-        table = await self._run(fn) if q else None
-        body = f"<h1>Search: {esc(q)}</h1>" + (table if table is not None else "<p class='muted'>Give words to find.</p>")
-        return self._frame("Search", body)
+        found = await self._run(fn)
+        body = f"<h1>Search{': ' + esc(q) if q else ''}</h1>"
+        if found is None:
+            return self._frame("Search", body + "<p class='muted'>Give words to find.</p>")
+        way, groups = found
+        if self.cfg.documents_search:
+            to = self.cfg.documents_search.replace("{words}", quote_plus(q))
+            body += f"<p><a href='{esc(to)}' rel='noreferrer'>The same words in the documents</a></p>"
+        if kind in search.KINDS:
+            body += f"<p><a href='/board/find?q={quote_plus(q)}'>Everything on the board</a></p>"
+        if search.WAYS.get(way):
+            body += f"<p class='muted'>{esc(search.WAYS[way])}</p>"
+        if len(groups) > 1:
+            body += "<p>" + " · ".join(f"<a href='#{g.kind}'>{esc(self._count(g))}</a>" for g in groups) + "</p>"
+        body += "".join(self._hits(q, g) for g in groups) or "<p class='muted'>Nothing on the board has them.</p>"
+        return self._frame("Search", body, words=q)
 
     async def tasks(self, request: Request) -> Response:
         if not await self._authed(request):
             return self._need_login(request)
         rows = await self._run(lambda conn: conn.execute("SELECT * FROM tasks ORDER BY status IN ('done', 'dropped'), area, id").fetchall())
         cells = "".join(
-            f"<tr><td>{t['id']}</td><td>{esc(t['area'])}</td><td>{esc(t['ref'] or '')}</td>"
+            f"<tr id='t-{t['id']}'><td>{t['id']}</td><td>{esc(t['area'])}</td><td>{esc(t['ref'] or '')}</td>"
             f"<td class='state-{esc(t['status'])}'>{esc(t['status'])}</td><td>{esc(t['title'])}"
-            f"{('<br><span class=muted>' + esc(t['detail']) + '</span>') if t['detail'] else ''}</td></tr>"
+            f"{('<br><span class=muted>' + inline(t['detail'], self.docs) + '</span>') if t['detail'] else ''}</td></tr>"
             for t in rows
         )
         body = "<h1>Tasks</h1>" + (
@@ -521,9 +618,9 @@ class Web:
             return self._need_login(request)
         rows = await self._run(lambda conn: conn.execute("SELECT * FROM decisions ORDER BY decided_on DESC, id DESC").fetchall())
         cells = "".join(
-            f"<tr><td>{esc(d['decided_on'])}</td><td><strong>{esc(d['title'])}</strong> <span class='muted'>({esc(d['key'])}"
-            f"{', ' + esc(d['status']) if d['status'] != 'in-force' else ''})</span><div class='body'>{render(d['decision'])}</div>"
-            f"<span class='muted'>{esc(d['areas'])}{' · ' + esc(d['home']) if d['home'] else ''}</span></td></tr>"
+            f"<tr id='d-{esc(d['key'])}'><td class='nowrap'>{esc(d['decided_on'])}</td><td><strong>{esc(d['title'])}</strong> <span class='muted'>({esc(d['key'])}"
+            f"{', ' + esc(d['status']) if d['status'] != 'in-force' else ''})</span><div class='body'>{render(d['decision'], self.docs)}</div>"
+            f"<span class='muted'>{esc(d['areas'])}{' · ' + inline(d['home'], self.docs) if d['home'] else ''}</span></td></tr>"
             for d in rows
         )
         body = "<h1>Decisions</h1>" + (

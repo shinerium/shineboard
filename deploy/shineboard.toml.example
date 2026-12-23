@@ -53,3 +53,15 @@ sessions = ["FHS", "P2P", "SVM", "PQ", "BH", "GEO", "DAO", "BX", "TST", "GLOW", 
 # The shared tree's repository: the Tree page links its deliveries to their
 # commits there. Without it the page has no links.
 # tree_url = "https://github.com/OWNER/NAME"
+
+# A search through the project's documents, with {words} where the words go: the
+# search page leads to it. Keep it above the table below, which takes every line
+# after its name.
+# documents_search = "https://github.com/search?type=code&q={words}+repo%3AOWNER%2FNAME"
+
+# Where the documents are: the start of a document's path as the sessions write
+# it, and the https address that takes its place. The owner's view makes links of
+# the paths that a decision, a message or a note names. A name without a closing /
+# is one document's; {name} in an address stands for the file's name.
+# [documents]
+# "docs/" = "https://github.com/OWNER/NAME/blob/main/docs/"

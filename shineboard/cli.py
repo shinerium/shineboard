@@ -15,7 +15,7 @@ import re
 import secrets
 import sys
 
-from . import __version__, auth, board, db, importer, logs, releases, tree
+from . import __version__, auth, board, db, importer, logs, releases, search, tree
 from .config import load
 
 
@@ -43,7 +43,9 @@ def cmd_init(cfg, args) -> int:
     except OSError:
         pass
     has_password = bool(db.get_meta(conn, "password_hash"))
-    print(f"ShineBoard {__version__}: database {cfg.database} ready (schema {db.SCHEMA_VERSION}).")
+    taken = search.fill(conn)
+    print(f"ShineBoard {__version__}: database {cfg.database} ready (schema {db.SCHEMA_VERSION})."
+          + (f" The search has {taken} more deliveries and releases." if taken else ""))
     if not has_password:
         print("Next: shineboard set-password")
     return 0

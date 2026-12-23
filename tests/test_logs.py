@@ -52,15 +52,21 @@ def test_import_and_export_byte_for_byte(conn):
 
 def test_write_names_the_missing_lines_of_the_form(conn):
     whole = ("- Done: x\n- Needs: nothing\n- Versions bumped: none\n- Files: a\n- Touched outside my area: none\n"
-             "- Tests: ok\n- Docs refreshed: none\n- Open: none")
+             "- Tests: ok\n- Docs: none\n- Open: none")
     assert "lacks" not in logs.write(conn, "COM", "a whole note", whole, now=T0)
+    # Until 23 December 2026 the line was "Docs refreshed": the notes of then have it, and it is found by both names.
+    former = whole.replace("- Docs: none", "- Docs refreshed: docs/x.md to claude/x.md")
+    assert logs.missing_lines(former) == [] and logs.handoff_line(former, "Docs") == "docs/x.md to claude/x.md"
+    logs.write(conn, "BX", "a note of then", former, now=T0)
+    for name in ("Docs", "docs refreshed"):
+        assert "  Docs: docs/x.md to claude/x.md" in logs.find(conn, session="BX", lines=[name])
     out = logs.write(conn, "COM", "a short note", "- Done: x\n- **Open:** y", now=T0)
-    assert ("The handoff form lacks: Needs, Versions bumped, Files, Touched outside my area, Tests, Docs refreshed "
+    assert ("The handoff form lacks: Needs, Versions bumped, Files, Touched outside my area, Tests, Docs "
             "(claude/working-agreement.md") in out
     assert out.endswith("A missing Needs line is a missing release decision.")
     eid = entry_id(out)
     out = logs.write(conn, "COM", body="- Needs: nothing\n- Tests: ok", entry=eid, append=True, now=T0)
-    assert "lacks: Versions bumped, Files, Touched outside my area, Docs refreshed (" in out and "missing Needs" not in out
+    assert "lacks: Versions bumped, Files, Touched outside my area, Docs (" in out and "missing Needs" not in out
     assert logs.missing_lines(whole) == [] and logs.missing_lines("") == list(logs.LINE_NAMES)
 
 

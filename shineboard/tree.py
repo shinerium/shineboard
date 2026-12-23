@@ -170,6 +170,7 @@ def deliver(conn: sqlite3.Connection, session: str, text: str, client: str = "",
                 "INSERT OR IGNORE INTO tree_files(number, path, kind, owner) VALUES (?, ?, ?, ?)",
                 [(d.number, p, k, o) for p, k, o in d.files],
             )
+            _index(conn, d.number)
             board.audit(conn, session, client, "tree_deliver", f"#{d.number}", f"{who}: {d.count} files, {d.build}")
             said.append(_told(conn, d, who))
         gone = _missing(conn)
@@ -177,6 +178,17 @@ def deliver(conn: sqlite3.Connection, session: str, text: str, client: str = "",
         said.append(f"Not on the board yet: {_numbers(gone)}. `python3 scripts/tree.py show N` prints a delivery's text; "
                     "any session may put it here.")
     return "\n".join(said)
+
+
+def _index(conn: sqlite3.Connection, number: int) -> None:
+    """The words by which the search finds a delivery: its title, its notes and its files' paths."""
+    r = conn.execute("SELECT session, title, notes FROM tree_deliveries WHERE number = ?", (number,)).fetchone()
+    paths = " ".join(f["path"] for f in conn.execute("SELECT path FROM tree_files WHERE number = ? ORDER BY path", (number,)))
+    conn.execute("DELETE FROM search WHERE kind = 'delivery' AND ref = ?", (str(number),))
+    conn.execute(
+        "INSERT INTO search(kind, ref, title, body) VALUES ('delivery', ?, ?, ?)",
+        (str(number), r["title"], f"{_name(r['session'])} {r['notes']} {paths}"),
+    )
 
 
 def _again(conn: sqlite3.Connection, session: str, client: str, d: Delivery, had: str) -> str:

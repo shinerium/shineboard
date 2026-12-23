@@ -474,10 +474,18 @@ def brief(conn: sqlite3.Connection, session: str, now: dt.datetime | None = None
 # --- search ------------------------------------------------------------------
 
 
+def terms(query: str) -> list[str]:
+    """The query's words, each as FTS5 takes a quoted term."""
+    return ['"' + w.replace('"', '""') + '"' for w in re.findall(r"[\w@][\w@./:+-]*", query, flags=re.UNICODE)]
+
+
 def _fts(query: str) -> str:
-    """The query as FTS5 understands it: the words, each as a quoted term."""
-    words = re.findall(r"[\w@][\w@./:+-]*", query, flags=re.UNICODE)
-    return " ".join('"' + w.replace('"', '""') + '"' for w in words)
+    """The query as FTS5 understands it: all of its words."""
+    return " ".join(terms(query))
+
+
+# A list that finds nothing by its words points to the search that looks everywhere.
+ELSEWHERE = " board_find(query) looks through everything on the board."
 
 
 def shown(n: int, total: int, one: str, many: str) -> str:
@@ -537,7 +545,7 @@ def find(
     if active_only:
         found = [(m, parts) for m, parts in found if is_active(m, parts, now)]
     if not found:
-        return "No messages found."
+        return "No messages found." + (ELSEWHERE if fts else "")
     total = len(found) if active_only else conn.execute(f"SELECT count(*) {source}", args).fetchone()[0]
     out = [shown(min(limit, len(found)), total, "message", "messages") + ", newest first" + (" by relevance" if fts else "") + ":"]
     for m, parts in found[:limit]:
@@ -724,7 +732,7 @@ def decisions(conn: sqlite3.Connection, query: str = "", area: str = "", since: 
         order = "d.decided_on DESC, d.id DESC LIMIT 50"
     rows = conn.execute(f"SELECT d.* {source} ORDER BY {order}", args).fetchall()
     if not rows:
-        return "No decisions found."
+        return "No decisions found." + (ELSEWHERE if query else "")
     total = conn.execute(f"SELECT count(*) {source}", args).fetchone()[0]
     out = [
         shown(len(rows), total, "decision", "decisions") + (", by relevance" if query else ", newest first")
