@@ -62,10 +62,11 @@ sessions' tools (`board_find` with words) and in the owner's view (the box at
 the top): whoever looks for a fact does not know whether a decision, a message
 or a log holds it. Each kind has room of its own in the answer. Where nothing
 has all the words, it says so and gives what has words that begin so, then what
-has some of them; and where little has them all, what has some comes after it. The project's documents are not on the board but in their
-repositories; the owner's view makes links of the paths that a text names, and
-the search page leads to the same search there (`documents` and
-`documents_search` in the settings).
+has some of them; and where little has them all, what has some comes after it.
+The project's documents are not on the board but in their repositories; the
+owner's view makes links of the paths that a text names, and the search page
+leads to the same search there (`documents` and `documents_search` in the
+settings).
 
 A message goes from one session to one or more sessions, or to `all`. Each
 recipient has its own **part** of the message, with a state: `open`, `blocked`
@@ -179,7 +180,9 @@ sudo systemctl restart shineboard
 
 0.3.0's logs, 0.4.0's releases and 0.5.0's deliveries are tables of their own
 in the same database: an older ShineBoard leaves them alone, so going back keeps
-them for the next update.
+them for the next update. An older one refuses a setting that it does not know:
+before going back past 0.7.0, take `documents_search` and the `[documents]` table
+out of the settings.
 
 ## Connecting Claude
 
