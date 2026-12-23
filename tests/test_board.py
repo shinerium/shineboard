@@ -182,10 +182,35 @@ def test_decisions(conn):
     assert "[superseded by shinekey-licence-2]" in board.decisions(conn, include_old=True)
     assert "shinekey-licence-2" in board.decisions(conn, "apache")
     assert "shinekey-licence-2" in board.decisions(conn, area="PQ")
+    # One is replaced: the list in force has one, the whole two.
+    assert current.startswith("1 decision, newest first:\n- shinekey-licence-2 ")
+    assert board.decisions(conn, include_old=True).startswith("2 decisions, newest first:")
     with pytest.raises(board.BoardError, match="the key"):
         board.record_decision(conn, "COM", "Bad Key", "t", "d", "2026-11-16")
     with pytest.raises(board.BoardError, match="decided_on"):
         board.record_decision(conn, "COM", "ok-key", "title", "d", "16 November")
+
+
+def test_a_list_that_stops_short_says_so(conn):
+    for i in range(53):
+        area = "PQ" if i < 40 else "BX"
+        board.record_decision(conn, "COM", f"rule-{i}", f"Rule {i}", f"The gateway's rule number {i}.", "2026-11-16", [area])
+        board.post(conn, "COM", ["FHS"], f"Gateway note {i}", "the gateway")
+    listed = board.decisions(conn)
+    assert listed.startswith("50 of 53 decisions, newest first; for the rest, narrow the list by words, area or since:\n- rule-52 ")
+    assert listed.count("\n- ") == 50
+    assert board.decisions(conn, "gateway").startswith("30 of 53 decisions, by relevance; for the rest, narrow")
+    assert board.decisions(conn, "gateway", area="BX").startswith("13 decisions, by relevance:\n")
+    assert board.decisions(conn, area="BX", since="2026-11-17") == "No decisions found."
+    assert board.find(conn, limit=5).startswith("5 of 53 messages, newest first:\n")
+    assert board.find(conn, "gateway", limit=50).startswith("50 of 53 messages, newest first by relevance:\n")
+    assert board.find(conn, "gateway", to="FHS", limit=1).startswith("1 of 53 messages, newest first by relevance:\n")
+    assert board.find(conn, "gateway", to="PQ") == "No messages found."
+    # The active ones too, by the messages and not by the lines they take.
+    for i in range(1, 11):
+        board.set_part(conn, i, "FHS", "done", now=dt.datetime(2020, 1, 1, tzinfo=dt.UTC))
+    some = board.find(conn, "gateway", active_only=True, limit=5)
+    assert some.startswith("5 of 43 messages, newest first by relevance:\n") and some.count("\n- ") == 5
 
 
 def test_audit_and_overview(conn):

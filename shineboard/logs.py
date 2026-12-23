@@ -531,10 +531,13 @@ def find(
             raise LogError("lines are handoff lines: " + ", ".join(LINE_NAMES))
         names.append(match)
     cond = " AND ".join(where)
+    source, given = f"FROM log_entries e WHERE {cond}", args
     if query:
         fts = board._fts(query)
         if not fts:
             raise LogError("the query has no words to search for")
+        source = f"FROM search JOIN log_entries e ON e.id = CAST(search.ref AS INTEGER) WHERE search MATCH ? AND search.kind = 'log' AND {cond}"
+        given = [fts] + args
         rows = conn.execute(
             "SELECT e.*, snippet(search, 3, '[', ']', '…', 14) AS snip FROM search "
             "JOIN log_entries e ON e.id = CAST(search.ref AS INTEGER) "
@@ -557,8 +560,8 @@ def find(
             text = handoff_line(r["body"], n)
             if text:
                 out.append(f"  {n}: {board.lead(text, 400)}")
-    n = len(rows)
-    return f"{n} log entr{'ies' if n != 1 else 'y'}" + (", by relevance" if query else ", newest first") + ":\n" + "\n".join(out)
+    total = conn.execute(f"SELECT count(*) {source}", given).fetchone()[0]
+    return board.shown(len(rows), total, "log entry", "log entries") + (", by relevance" if query else ", newest first") + ":\n" + "\n".join(out)
 
 
 def brief_lines(conn: sqlite3.Connection, session: str) -> list[str]:

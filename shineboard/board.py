@@ -480,6 +480,11 @@ def _fts(query: str) -> str:
     return " ".join('"' + w.replace('"', '""') + '"' for w in words)
 
 
+def shown(n: int, total: int, one: str, many: str) -> str:
+    """How many a list gives, and of how many: a list that stops short says so."""
+    return f"{n} of {total} {many}" if total > n else f"{n} {one if n == 1 else many}"
+
+
 def find(
     conn: sqlite3.Connection,
     query: str = "",
@@ -517,31 +522,29 @@ def find(
     if query and not fts:
         raise BoardError("the query has no words to search for")
     if fts:
-        rows = conn.execute(
-            "SELECT m.*, snippet(search, 3, '[', ']', '…', 14) AS snip FROM search "
-            "JOIN messages m ON m.id = CAST(search.ref AS INTEGER) "
-            f"WHERE search MATCH ? AND search.kind = 'message'{cond} ORDER BY bm25(search, 0, 0, 5.0, 1.0), m.id DESC LIMIT ?",
-            [fts] + args + [limit * 4 if active_only else limit],
-        ).fetchall()
+        cols, source = "m.*, snippet(search, 3, '[', ']', '…', 14) AS snip", (
+            "FROM search JOIN messages m ON m.id = CAST(search.ref AS INTEGER) "
+            f"WHERE search MATCH ? AND search.kind = 'message'{cond}"
+        )
+        args, order = [fts] + args, "bm25(search, 0, 0, 5.0, 1.0), m.id DESC"
     else:
-        rows = conn.execute(
-            f"SELECT m.*, '' AS snip FROM messages m WHERE 1 = 1{cond} ORDER BY m.id DESC LIMIT ?",
-            args + [limit * 4 if active_only else limit],
-        ).fetchall()
-    out = []
-    for m in rows:
-        parts = _parts(conn, m["id"])
-        if active_only and not is_active(m, parts, now):
-            continue
+        cols, source, order = "m.*, '' AS snip", f"FROM messages m WHERE 1 = 1{cond}", "m.id DESC"
+    # What is active is known only from a message's parts, so then every match is looked at.
+    rows = conn.execute(
+        f"SELECT {cols} {source} ORDER BY {order}" + ("" if active_only else " LIMIT ?"), args + ([] if active_only else [limit])
+    ).fetchall()
+    found = [(m, _parts(conn, m["id"])) for m in rows]
+    if active_only:
+        found = [(m, parts) for m, parts in found if is_active(m, parts, now)]
+    if not found:
+        return "No messages found."
+    total = len(found) if active_only else conn.execute(f"SELECT count(*) {source}", args).fetchone()[0]
+    out = [shown(min(limit, len(found)), total, "message", "messages") + ", newest first" + (" by relevance" if fts else "") + ":"]
+    for m, parts in found[:limit]:
         out.append(f"- {_head(m, parts)} [{_states(parts)}]")
         if m["snip"]:
             out.append(f"  {one_line(m['snip'])}")
-        if len(out) >= limit * 2:
-            break
-    if not out:
-        return "No messages found."
-    n = sum(1 for line in out if line.startswith("- "))
-    return f"{n} message{'s' if n != 1 else ''}, newest first" + (" by relevance" if fts else "") + ":\n" + "\n".join(out)
+    return "\n".join(out)
 
 
 def overview(conn: sqlite3.Connection, now: dt.datetime | None = None) -> str:
@@ -713,16 +716,20 @@ def decisions(conn: sqlite3.Connection, query: str = "", area: str = "", since: 
         fts = _fts(query)
         if not fts:
             raise BoardError("the query has no words to search for")
-        rows = conn.execute(
-            "SELECT d.* FROM search JOIN decisions d ON d.id = CAST(search.ref AS INTEGER) "
-            f"WHERE search MATCH ? AND search.kind = 'decision'{cond} ORDER BY bm25(search, 0, 0, 5.0, 1.0) LIMIT 30",
-            [fts] + args,
-        ).fetchall()
+        source = f"FROM search JOIN decisions d ON d.id = CAST(search.ref AS INTEGER) WHERE search MATCH ? AND search.kind = 'decision'{cond}"
+        args = [fts] + args
+        order = "bm25(search, 0, 0, 5.0, 1.0) LIMIT 30"
     else:
-        rows = conn.execute(f"SELECT d.* FROM decisions d WHERE 1 = 1{cond} ORDER BY d.decided_on DESC, d.id DESC LIMIT 50", args).fetchall()
+        source = f"FROM decisions d WHERE 1 = 1{cond}"
+        order = "d.decided_on DESC, d.id DESC LIMIT 50"
+    rows = conn.execute(f"SELECT d.* {source} ORDER BY {order}", args).fetchall()
     if not rows:
         return "No decisions found."
-    out = []
+    total = conn.execute(f"SELECT count(*) {source}", args).fetchone()[0]
+    out = [
+        shown(len(rows), total, "decision", "decisions") + (", by relevance" if query else ", newest first")
+        + ("; for the rest, narrow the list by words, area or since" if total > len(rows) else "") + ":"
+    ]
     for d in rows:
         status = "" if d["status"] == "in-force" else f" [{d['status']}" + (f" by {d['superseded_by']}]" if d["superseded_by"] else "]")
         out.append(f"- {d['key']} · {d['decided_on']} · {d['decided_by']}{status}: **{d['title']}**")
