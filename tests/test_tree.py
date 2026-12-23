@@ -90,6 +90,48 @@ def test_deliver_answers_with_areas_shared_files_and_gaps(conn):
     assert conn.execute("SELECT posted_by FROM tree_deliveries WHERE number = 3").fetchone()[0] == "DAO"
 
 
+def test_the_whole_commit_takes_the_place_of_its_first_digits(conn):
+    """A text that differs from the board's in its commit alone, where one is the other's beginning."""
+    whole = "1a2b3c4d5e6f" + "0" * 28
+    short, full = (FHS.replace("taken #0\n", f"taken #0 commit {c}\n") for c in (whole[:12], whole))
+    tree.deliver(conn, "FHS", FHS, now=T0)
+    tree.deliver(conn, "FHS", short, now=T0)
+    assert tree.commit_of(tree.log(conn, number=1)) == whole[:12]
+    assert "names its whole commit now" in tree.deliver(conn, "COM", full, now=T0)
+    assert tree.log(conn, number=1).startswith(full)
+    # The shorter ones say nothing against it, and change nothing.
+    for text in (short, FHS, full):
+        assert tree.deliver(conn, "FHS", text, now=T0).startswith("#1 is on the board already.")
+        assert tree.commit_of(tree.log(conn, number=1)) == whole
+    for other in (full.replace("1a2b", "1a2c"), full.replace("a.go", "z.go")):
+        with pytest.raises(tree.TreeError, match="with another text"):
+            tree.deliver(conn, "FHS", other, now=T0)
+
+
+def test_the_boards_commits_against_githubs(conn):
+    main = {n: f"{n + 1:040x}" for n in range(4)}
+    listed = "\n".join(f"#{n} {c}" for n, c in main.items())
+    with pytest.raises(tree.TreeError, match="no delivery in the list"):
+        tree.against(conn, "nothing\n")
+    tree.deliver(conn, "COM", BEGIN, now=T0)
+    tree.deliver(conn, "FHS", FHS.replace("taken #0\n", f"taken #0 commit {main[1][:12]}\n"), now=T0)
+    tree.deliver(conn, "P2P", P2P.splitlines()[0] + f" commit {main[2]}\n" + "\n".join(P2P.splitlines()[1:]) + "\n", now=T0)
+    same, said = tree.against(conn, listed)
+    assert not same and said == ("GitHub's main has 4 deliveries, #0 to #3.\n- not on the board yet: #3\n"
+                                 "- on the board without the whole commit: #0, #1")
+    tree.deliver(conn, "COM", FOUND, now=T0)
+    same, said = tree.against(conn, listed, fill=True)
+    assert same and said == "GitHub's main has 4 deliveries, #0 to #3.\nThe board has the same commit for each."
+    assert tree.against(conn, listed) == (same, said)
+    assert tree.log(conn, number=1).startswith(FHS.replace("taken #0\n", f"taken #0 commit {main[1]}\n"))
+    # A commit that somebody put in another's place, one past the script, and one that main lost.
+    same, said = tree.against(conn, listed.replace(main[2], "f" * 40) + f"\n- {'e' * 40} a hand: a commit of its own\n", fill=True)
+    assert not same and "- ANOTHER COMMIT than the board has: #2" in said and f"without a delivery's number: - {'e' * 40} a hand" in said
+    assert tree.commit_of(tree.log(conn, number=2)) == main[2]
+    same, said = tree.against(conn, "\n".join(listed.split("\n")[:3]))
+    assert not same and "- on the board, and not on main: #3" in said
+
+
 def test_two_old_changes_are_not_lately(conn):
     tree.deliver(conn, "COM", BEGIN, now=T0)
     tree.deliver(conn, "FHS", FHS.replace("2026-12-22T21:00Z", "2026-12-15T21:59Z"), now=T0)
@@ -174,6 +216,10 @@ def test_cli_post_and_log(cfg, conn, tmp_path, capsys):
     f.write_text("no")
     assert cli.main([*base, "post", str(f), "--session", "COM"]) == 1
     assert "no delivery in the text" in capsys.readouterr().err
+    f.write_text(f"#0 {'a' * 40}\n")
+    assert cli.main([*base, "against", str(f)]) == 1 and "without the whole commit: #0" in capsys.readouterr().out
+    assert cli.main([*base, "against", str(f), "--fill"]) == 0 and "the same commit for each" in capsys.readouterr().out
+    assert cli.main([*base, "against"]) == 1 and "standard input" in capsys.readouterr().err
 
 
 def test_an_older_database_gains_the_tables(tmp_path):

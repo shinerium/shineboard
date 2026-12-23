@@ -235,6 +235,7 @@ old Markdown table (`--all` for every message).
 | `shineboard log import --session NAME FILE…` / `export --session NAME \| --all --dir DIR [--skip-private]` / `private` / `list` | The sessions' logs: a log doc in, a log out as Markdown. |
 | `shineboard release import FILE --source claude/releases.md` / `export [--out]` / `draft [--since] [--until]` / `list [--row V]` | The release history in and out, and the release step's draft. |
 | `shineboard tree post FILE --session NAME` / `log [--since] [--session] [--path] [--number]` | The shared tree's deliveries: a text of `scripts/tree.py` in, or the list. |
+| `shineboard tree against FILE [--fill]` | Holds the board's record of each delivery's commit against GitHub's main, as `scripts/tree.py log --commits` prints it: the release step's check that nobody put a commit there past the sessions. `--fill` completes the commits that the board has in part. |
 | `shineboard --database COPY …` | Any of these on another database, such as a backup's copy. |
 
 The logs: `journalctl -u shineboard` and `/var/log/caddy/shineboard.log`. The

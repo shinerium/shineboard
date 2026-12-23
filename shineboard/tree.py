@@ -35,6 +35,8 @@ HEAD_RE = re.compile(
 GROUP_RE = re.compile(r'^("(?:[^"\\]|\\.)*"|\S+) ([A-Z][A-Z0-9]{1,9}|-): (.+)$')
 TOKEN_RE = re.compile(r'"(?:[^"\\]|\\.)*"|[^\s;"]+|;')
 COUNT_RE = re.compile(r"^\((\d+) files\)$")
+COMMIT_RE = re.compile(r" commit [0-9a-f]+$")
+MAIN_RE = re.compile(r"^#(\d{1,6}) ([0-9a-f]{40})$")
 DAY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
 KINDS = {"M": "changed", "A": "new", "D": "removed"}
 
@@ -156,9 +158,7 @@ def deliver(conn: sqlite3.Connection, session: str, text: str, client: str = "",
             who = d.session if d.session in (NOBODY, USER) else board.session_name(conn, d.session)
             old = conn.execute("SELECT text FROM tree_deliveries WHERE number = ?", (d.number,)).fetchone()
             if old is not None:
-                if old["text"] != d.text:
-                    raise TreeError(f"#{d.number} is on the board already, with another text: tree_log(number={d.number})")
-                said.append(f"#{d.number} is on the board already.")
+                said.append(_again(conn, session, client, d, old["text"]))
                 continue
             conn.execute(
                 "INSERT INTO tree_deliveries(number, session, at, before, build, taken, title, notes, files, text, "
@@ -177,6 +177,24 @@ def deliver(conn: sqlite3.Connection, session: str, text: str, client: str = "",
         said.append(f"Not on the board yet: {_numbers(gone)}. `python3 scripts/tree.py show N` prints a delivery's text; "
                     "any session may put it here.")
     return "\n".join(said)
+
+
+def _again(conn: sqlite3.Connection, session: str, client: str, d: Delivery, had: str) -> str:
+    """A delivery that is here already. Until 23 December 2026 the script named a commit by
+    its first digits, and before that not at all: the whole one takes their place."""
+    was, now = commit_of(had), commit_of(d.text)
+    if _but_commit(had) != _but_commit(d.text) or not (was.startswith(now) or now.startswith(was)):
+        raise TreeError(f"#{d.number} is on the board already, with another text: tree_log(number={d.number})")
+    if len(now) <= len(was):
+        return f"#{d.number} is on the board already."
+    conn.execute("UPDATE tree_deliveries SET text = ? WHERE number = ?", (d.text, d.number))
+    board.audit(conn, session, client, "tree_deliver", f"#{d.number}", f"its commit: {now}")
+    return f"#{d.number} is on the board already, and names its whole commit now."
+
+
+def _but_commit(text: str) -> str:
+    head, _, rest = text.partition("\n")
+    return COMMIT_RE.sub("", head) + "\n" + rest
 
 
 def _told(conn: sqlite3.Connection, d: Delivery, who: str) -> str:
@@ -241,6 +259,47 @@ def commit_of(text: str) -> str:
     """The commit that a delivery's first line names, if it does."""
     m = HEAD_RE.match(text.split("\n", 1)[0])
     return (m.group(7) or "") if m else ""
+
+
+def against(conn: sqlite3.Connection, listed: str, fill: bool = False) -> tuple[bool, str]:
+    """GitHub's main, as `scripts/tree.py log --commits` lists it, against the board's own
+    record of it, which nobody changes at GitHub: whether they agree, and where they do not.
+    `fill` completes the commits that the board has by their first digits, or not at all."""
+    theirs: dict[int, str] = {}
+    odd: list[str] = []
+    for line in filter(None, map(str.strip, listed.splitlines())):
+        m = MAIN_RE.match(line)
+        if m:
+            theirs[int(m.group(1))] = m.group(2)
+        else:
+            odd.append(line[:120])
+    if not theirs:
+        raise TreeError("no delivery in the list: scripts/tree.py log --commits prints one `#25 <commit>` a line")
+    rows = {r["number"]: r["text"] for r in conn.execute("SELECT number, text FROM tree_deliveries")}
+    ours = {n: commit_of(t) for n, t in rows.items()}
+    other = [n for n in sorted(ours) if n in theirs and not theirs[n].startswith(ours[n])]
+    short = [n for n in sorted(ours) if n in theirs and n not in other and ours[n] != theirs[n]]
+    if fill and short:
+        with db.write(conn):
+            for n in short:
+                head, _, rest = rows[n].partition("\n")
+                conn.execute("UPDATE tree_deliveries SET text = ? WHERE number = ?",
+                             (f"{COMMIT_RE.sub('', head)} commit {theirs[n]}\n{rest}", n))
+                board.audit(conn, "COM", "cli", "tree_commit", f"#{n}", theirs[n])
+        short = []
+    out = [f"GitHub's main has {_many(len(theirs), 'delivery', 'deliveries')}, #{min(theirs)} to #{max(theirs)}."]
+    for ns, words in (
+        (other, "ANOTHER COMMIT than the board has"),
+        ([n for n in sorted(ours) if n not in theirs], "on the board, and not on main"),
+        ([n for n in sorted(theirs) if n not in ours], "not on the board yet"),
+        (short, "on the board without the whole commit"),
+    ):
+        if ns:
+            out.append(f"- {words}: {_numbers(ns)}")
+    out += [f"- on main without a delivery's number: {line}" for line in odd]
+    if len(out) == 1:
+        out.append("The board has the same commit for each.")
+    return len(out) == 2 and not (other or short or odd) and set(ours) == set(theirs), "\n".join(out)
 
 
 def _at(at: str) -> str:

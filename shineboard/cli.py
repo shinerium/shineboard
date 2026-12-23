@@ -292,18 +292,23 @@ def cmd_release(cfg, args) -> int:
 
 
 def cmd_tree(cfg, args) -> int:
-    """The shared tree's deliveries: put texts of scripts/tree.py on the board, or list them."""
+    """The shared tree's deliveries: put texts of scripts/tree.py on the board, list them, or
+    hold the board's record of the commits against GitHub's main."""
     conn = _conn(cfg)
     try:
-        if args.action == "post":
+        if args.action in ("post", "against"):
             if not args.file:
-                print("shineboard tree post FILE --session COM (- for standard input)", file=sys.stderr)
+                print("shineboard tree post FILE --session COM, or tree against FILE (- for standard input)", file=sys.stderr)
                 return 1
             if args.file == "-":
                 text = sys.stdin.buffer.read().decode("utf-8")
             else:
                 with open(args.file, encoding="utf-8") as f:
                     text = f.read()
+            if args.action == "against":
+                same, said = tree.against(conn, text, args.fill)
+                print(said)
+                return 0 if same else 1
             print(tree.deliver(conn, args.session, text, client="cli"))
             return 0
         print(tree.log(conn, args.since, args.session, args.path, args.number, args.limit))
@@ -427,9 +432,12 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--since", default="", help="draft: from this day (default: the last release's)")
     sp.add_argument("--until", default="", help="draft: to this day")
     sp.add_argument("--row", default="", help="list: one release's row in full, such as 0.3.0")
-    sp = sub.add_parser("tree", help="the shared tree's deliveries: post a text of scripts/tree.py, or list them")
-    sp.add_argument("action", choices=["post", "log"])
-    sp.add_argument("file", nargs="?", default="", help="post: the text (- for standard input)")
+    sp = sub.add_parser("tree", help="the shared tree's deliveries: post a text of scripts/tree.py, list them, or hold "
+                                     "their commits against GitHub's main")
+    sp.add_argument("action", choices=["post", "log", "against"])
+    sp.add_argument("file", nargs="?", default="",
+                    help="post: the text; against: what scripts/tree.py log --commits printed (- for standard input)")
+    sp.add_argument("--fill", action="store_true", help="against: complete the commits that the board has in part")
     sp.add_argument("--session", default="", help="post: who puts it here; log: only this session's")
     sp.add_argument("--since", default="", help="log: after this delivery, or from this day")
     sp.add_argument("--path", default="", help="log: those that changed this file or folder")
