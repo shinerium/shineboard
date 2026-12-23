@@ -61,6 +61,7 @@ def test_everything_is_found_by_kind(full):
         "Deliveries to the tree (tree_log reads one in full):", "Releases (release_read reads one in full):"]
     assert "- relayer-own-vps-030 · 2026-12-08 — The relayer moves to a VPS of its own" in rest
     assert "- #1 · 2026-12-23 · SEC → DAO, COM · open for DAO — What may share a host" in rest
+    assert "- entry 1 · 2026-12-23 · COM — the services listed" in rest, "its date and its session once"
     assert "- task 1 · 2026-12-23 · DAO · open — DAO-19 Set the relayer up" in rest
     assert "- #1 · 2026-12-22 · DAO — DAO-20: the portal's lines" in rest, "found by a file's path"
     assert "- 0.3.0 · planned — MINOR" in rest and "gwei" not in out and "Delivery 65" not in out

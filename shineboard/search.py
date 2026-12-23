@@ -18,7 +18,7 @@ import re
 import sqlite3
 from dataclasses import dataclass
 
-from . import board, db, logs, releases, tree
+from . import board, db, releases, tree
 
 # Each kind: the tool that reads one in full, and its share of a list's lines.
 KINDS = {
@@ -46,6 +46,8 @@ SOURCES = {
     "delivery": ("tree_deliveries t ON t.number = CAST(search.ref AS INTEGER)", "substr(t.at, 1, 10)", "t.number"),
     "release": ("releases t ON t.version = search.ref", "release_day(t.line)", "t.ord"),
 }
+# A log entry's heading begins with its date and its session, which a hit names already.
+HEAD_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(?: \(\d+\))? · (?:[A-Z][A-Z0-9]{1,9} · )?")
 # How the words were found, the strictest way that finds anything first.
 WAYS = {
     "all": "",
@@ -89,7 +91,7 @@ def _hit(conn: sqlite3.Connection, kind: str, r: sqlite3.Row) -> Hit:
         state = f"open for {', '.join(still)}" if still else "in force" if any(p["state"] == "in-force" for p in parts) else ""
         return Hit(str(r["id"]), r["day"], f"{r['sender']} → {board._to(parts)}", r["title"], state, snip)
     if kind == "log":
-        return Hit(str(r["id"]), r["day"], r["session"], r["heading"], "", snip)
+        return Hit(str(r["id"]), r["day"], r["session"], HEAD_RE.sub("", r["heading"]) or r["heading"], "", snip)
     if kind == "task":
         return Hit(str(r["id"]), r["updated_at"][:10], r["area"], (f"{r['ref']} " if r["ref"] else "") + r["title"], r["status"], snip)
     if kind == "delivery":
