@@ -744,6 +744,41 @@ def decisions(conn: sqlite3.Connection, query: str = "", area: str = "", since: 
     return "\n".join(out)
 
 
+def _index_decision(conn: sqlite3.Connection, d: sqlite3.Row) -> None:
+    conn.execute("DELETE FROM search WHERE kind = 'decision' AND ref = ?", (str(d["id"]),))
+    conn.execute(
+        "INSERT INTO search(kind, ref, title, body) VALUES ('decision', ?, ?, ?)",
+        (str(d["id"]), d["title"], f"{d['key']} {d['decision']} {d['areas']} {d['home']}"),
+    )
+
+
+def decisions_follow(
+    conn: sqlite3.Connection, old: str, new: str, keys: list[str] | None = None, write: bool = False, client: str = "cli"
+) -> list[tuple[str, str, str]]:
+    """What a doc's move changes in the decisions: each that names `old` as its record names `new`
+    instead. Only the pointer changes, so the decision keeps its date on the board and stands in no
+    session's brief again. Without `write` it only says what would change."""
+    old, new = one_line(old), one_line(new)
+    if not old or not new:
+        raise BoardError("the old and the new place are both needed, such as claude/x.md and docs/design/x.md")
+    whole = re.compile(rf"(?<![\w./-]){re.escape(old)}(?![\w/-]|\.\w)")
+    for key in keys or []:
+        if conn.execute("SELECT 1 FROM decisions WHERE key = ?", (key,)).fetchone() is None:
+            raise BoardError(f"no decision {key!r}")
+    out = []
+    with db.write(conn):
+        for d in conn.execute("SELECT * FROM decisions ORDER BY decided_on, id").fetchall():
+            home = whole.sub(lambda _: new, d["home"])
+            if home == d["home"] or (keys and d["key"] not in keys):
+                continue
+            out.append((d["key"], d["home"], home))
+            if write:
+                conn.execute("UPDATE decisions SET home = ? WHERE id = ?", (home, d["id"]))
+                _index_decision(conn, conn.execute("SELECT * FROM decisions WHERE id = ?", (d["id"],)).fetchone())
+                audit(conn, "owner", client, "decision_home", d["key"], f"{d['home']} -> {home}")
+    return out
+
+
 def record_decision(
     conn: sqlite3.Connection,
     session: str,
@@ -788,10 +823,6 @@ def record_decision(
             (key, title, decision, decided_on, one_line(decided_by) or "user", ",".join(names), one_line(home), session, t),
         )
         d = conn.execute("SELECT * FROM decisions WHERE key = ?", (key,)).fetchone()
-        conn.execute("DELETE FROM search WHERE kind = 'decision' AND ref = ?", (str(d["id"]),))
-        conn.execute(
-            "INSERT INTO search(kind, ref, title, body) VALUES ('decision', ?, ?, ?)",
-            (str(d["id"]), title, f"{key} {decision} {d['areas']} {d['home']}"),
-        )
+        _index_decision(conn, d)
         audit(conn, session, client, "decision", key, title)
     return f"Decision {key} recorded ({decided_on}, {decided_by}): {title}" + (f"; {supersedes} superseded" if supersedes else "")

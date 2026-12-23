@@ -318,6 +318,28 @@ def cmd_tree(cfg, args) -> int:
         return 1
 
 
+def cmd_decision(cfg, args) -> int:
+    """The decisions, or the pointers of those whose doc moved."""
+    conn = _conn(cfg)
+    try:
+        if args.action == "list":
+            for d in conn.execute("SELECT * FROM decisions ORDER BY decided_on DESC, id DESC"):
+                print(f"{d['decided_on']} {d['key']} [{d['status']}] {d['title']} ({d['home'] or 'no record named'})")
+            return 0
+        if not args.old or not args.new:
+            print("shineboard decision moved OLD NEW [--key KEY] [--write]", file=sys.stderr)
+            return 1
+        found = board.decisions_follow(conn, args.old, args.new, args.key, args.write)
+    except board.BoardError as e:
+        print(e, file=sys.stderr)
+        return 1
+    for key, before, after in found:
+        print(f"{key}: {before} -> {after}")
+    many = f"{len(found)} decision{'s' if len(found) != 1 else ''}"
+    print(f"{many} changed." if args.write else f"{many} would change; --write does it.")
+    return 0
+
+
 BACKUP_RE = re.compile(r"^board-(\d{8})-(\d{4})\.db$")
 
 
@@ -443,6 +465,12 @@ def main(argv: list[str] | None = None) -> int:
     sp.add_argument("--path", default="", help="log: those that changed this file or folder")
     sp.add_argument("--number", type=int, help="log: one delivery in full")
     sp.add_argument("--limit", type=int, default=20)
+    sp = sub.add_parser("decision", help="the decisions, one a line, or the pointers of those whose doc moved")
+    sp.add_argument("action", choices=["list", "moved"])
+    sp.add_argument("old", nargs="?", default="", help="moved: the place as the decisions name it, such as claude/x.md")
+    sp.add_argument("new", nargs="?", default="", help="moved: where it is now")
+    sp.add_argument("--key", action="append", help="moved: only this decision (may be given again)")
+    sp.add_argument("--write", action="store_true", help="moved: change them; without it, only say what would change")
     args = p.parse_args(argv)
     cfg = load(args.config)
     if args.database:
@@ -451,6 +479,7 @@ def main(argv: list[str] | None = None) -> int:
         "serve": cmd_serve, "init": cmd_init, "set-password": cmd_set_password, "token": cmd_token,
         "clients": cmd_clients, "sessions": cmd_sessions, "import": cmd_import, "export": cmd_export,
         "backup": cmd_backup, "check": cmd_check, "log": cmd_log, "release": cmd_release, "tree": cmd_tree,
+        "decision": cmd_decision,
     }
     return handlers[args.command](cfg, args)
 

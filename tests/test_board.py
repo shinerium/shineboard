@@ -191,6 +191,30 @@ def test_decisions(conn):
         board.record_decision(conn, "COM", "ok-key", "title", "d", "16 November")
 
 
+def test_decisions_follow_a_doc_that_moved(conn):
+    t = dt.datetime(2026, 11, 20, 12, tzinfo=dt.UTC)
+    for key, home in (("a-monitor", "claude/sec-log.md, 20 November; README.md"), ("b-other", "claude/sec-log.md.old; x/claude/sec-log.md; claude/sec-log.md-2"),
+                      ("c-two", "claude/sec-log.md (claude/sec-log.md).")):
+        board.record_decision(conn, "COM", key, f"Decision {key}", "What was decided.", "2026-11-20", ["SEC"], home, now=t)
+    before = conn.execute("SELECT key, recorded_at FROM decisions ORDER BY key").fetchall()
+    look = board.decisions_follow(conn, "claude/sec-log.md", r"the board, \1 entry 393")
+    assert [k for k, _, _ in look] == ["a-monitor", "c-two"]
+    assert look[0][2] == r"the board, \1 entry 393, 20 November; README.md"
+    # Nothing is written before it is asked for, and then only where it is asked for.
+    assert "entry 393" not in board.decisions(conn)
+    assert len(board.decisions_follow(conn, "claude/sec-log.md", "docs/sec-log.md", ["c-two"], write=True)) == 1
+    assert "recorded in docs/sec-log.md (docs/sec-log.md).)" in board.decisions(conn, "c-two")
+    assert "claude/sec-log.md, 20 November" in board.decisions(conn, "a-monitor")
+    # The words of the new place find it, the old ones do not, and no brief shows it as new.
+    assert board.decisions(conn, "docs/sec-log.md").startswith("1 decision, ")
+    assert [tuple(r) for r in conn.execute("SELECT key, recorded_at FROM decisions ORDER BY key")] == [tuple(r) for r in before]
+    assert conn.execute("SELECT count(*) FROM audit WHERE action = 'decision_home'").fetchone()[0] == 1
+    with pytest.raises(board.BoardError, match="no decision 'nobody'"):
+        board.decisions_follow(conn, "a", "b", ["nobody"])
+    with pytest.raises(board.BoardError, match="both needed"):
+        board.decisions_follow(conn, "claude/x.md", " ")
+
+
 def test_a_list_that_stops_short_says_so(conn):
     for i in range(53):
         area = "PQ" if i < 40 else "BX"
